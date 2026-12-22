@@ -132,7 +132,8 @@ try {
   await page.getByRole("button", { name: "+ Add field" }).click();
   await page.getByLabel("Field name").fill("Rating"); await page.getByLabel("Value of Rating").fill("5 / 5");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await page.getByText("Great evening").waitFor();
+  await page.getByRole("dialog").waitFor({ state: "detached" }); // closes only once the save went through
+  await page.locator("main").getByText("Great evening").waitFor();
   const { entry } = await call(`/entries/${dinner.id}`);
   assert.deepEqual([entry.end_min, entry.fields.Rating], [1470, "5 / 5"]);
 
