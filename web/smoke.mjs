@@ -52,6 +52,22 @@ try {
     return page;
   };
   const sizes = { desktop: { viewport: { width: 1360, height: 960 } }, phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } };
+  // Every visible piece of text must stand out from what is painted behind it.
+  const faint = () => {
+    const paint = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    const rgba = (c) => { paint.clearRect(0, 0, 1, 1); paint.fillStyle = c; paint.fillRect(0, 0, 1, 1); return [...paint.getImageData(0, 0, 1, 1).data]; };
+    const light = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+    const found = [];
+    for (const el of document.querySelectorAll("body *")) {
+      if (![...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) || !el.getClientRects().length || ["SCRIPT", "STYLE", "OPTION"].includes(el.tagName) || el.closest(":disabled, .outside")) continue;
+      let back = null;
+      for (let at = el; at && !back; at = at.parentElement) { const c = rgba(getComputedStyle(at).backgroundColor); if (c[3] > 250) back = c; }
+      const a = light(rgba(getComputedStyle(el).color).slice(0, 3)), b = light((back ?? [255, 255, 255]).slice(0, 3)), ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+      if (ratio < 4.5) found.push(`${el.textContent.trim().slice(0, 24)} (${el.className || el.tagName}) ${ratio.toFixed(1)}`);
+    }
+    return [...new Set(found)];
+  };
+  sizes["desktop-dark"] = { ...sizes.desktop, colorScheme: "dark" }; sizes["phone-dark"] = { ...sizes.phone, colorScheme: "dark" };
   for (const [size, options] of Object.entries(sizes)) {
     const page = await open(options);
     const look = async (name, url, text) => {
@@ -59,6 +75,7 @@ try {
       await page.getByText(text).first().waitFor();
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       assert.ok(wide <= 0, `${size} ${name} scrolls sideways by ${wide}px`);
+      assert.deepEqual(await page.evaluate(faint), [], `${size} ${name} has text that is hard to read`);
       if (shots) await page.screenshot({ path: path.join(shots, `${size}-${name}.png`) });
     };
     await look("day", `/?day=${y}`, "Morning run");
@@ -72,7 +89,17 @@ try {
     await look("entry", `/entry/?id=${entries.find((e) => e.title === "Lunch").id}`, "Around this");
   }
 
-  const page = await open(sizes.phone);
+  const themed = await open(sizes.desktop), shade = () => themed.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await themed.goto(`${base}/settings/`);
+  await themed.getByRole("button", { name: "Dark" }).click();
+  assert.equal(await shade(), "rgb(18, 19, 23)");
+  await themed.goto(`${base}/chapters/`);
+  assert.equal(await shade(), "rgb(18, 19, 23)", "the choice survives a new page");
+  await themed.goto(`${base}/settings/`);
+  await themed.getByRole("button", { name: "Auto" }).click();
+  assert.equal(await shade(), "rgb(245, 245, 242)");
+
+  const page = await open({ ...sizes.phone, colorScheme: process.env.DARK ? "dark" : "light" });
   await page.goto(`${base}/`);
   await page.getByRole("button", { name: /What did you do/ }).click();
   await page.getByLabel("What did you do?").fill("Lunch at corner cafe with asha 1 to 2 pm yesterday, had the soup");
@@ -81,7 +108,8 @@ try {
   assert.equal(await page.getByRole("button", { name: "Yesterday" }).getAttribute("aria-pressed"), "true");
   assert.equal(await page.getByLabel("With", { exact: true }).inputValue(), "Asha");
   assert.equal(await page.getByLabel("Start time").inputValue(), "13:00");
-  if (shots) await page.screenshot({ path: path.join(shots, "phone-quickadd.png") });
+  assert.deepEqual(await page.evaluate(faint), [], "quick add has text that is hard to read");
+  if (shots) await page.screenshot({ path: path.join(shots, process.env.DARK ? "phone-dark-quickadd.png" : "phone-quickadd.png") });
   await page.getByLabel("What", { exact: true }).fill("Team lunch");
   await page.getByLabel("With", { exact: true }).fill("Asha, Dev");
   await page.getByRole("button", { name: "Save", exact: true }).click();
