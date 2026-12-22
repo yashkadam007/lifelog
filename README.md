@@ -65,4 +65,4 @@ systemctl --user start lifelog
 
 Backups sit on the same disk as the log. Copy them somewhere else too.
 
-What comes next is in [TODO.md](TODO.md).
+See the [product roadmap](ROADMAP.md) for priorities and examples, and the [open checklist](TODO.md) for work still to do.
