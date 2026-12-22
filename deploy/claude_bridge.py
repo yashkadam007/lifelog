@@ -15,7 +15,7 @@ from pathlib import Path
 
 KEY = Path(os.environ.get("LIFELOG_ANTHROPIC_KEY", Path.home() / ".config/lifelog/anthropic-key"))
 SOCKET = Path(os.environ.get("LIFELOG_BRIDGE", Path.home() / ".local/state/lifelog/claude/bridge.sock"))
-MODEL = os.environ.get("LIFELOG_MODEL", "claude-haiku-5-5")
+MODEL = os.environ.get("LIFELOG_MODEL", "claude-sonnet-5-6")
 TIMEOUT = 40
 slots = threading.BoundedSemaphore(2)
 
