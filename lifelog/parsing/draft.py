@@ -1,0 +1,53 @@
+"""What quick add understood. A draft is a suggestion: nothing is stored until a person saves it."""
+
+from datetime import date
+from typing import Protocol
+
+from pydantic import BaseModel, Field
+
+from lifelog.vocabulary import Category, ChapterType, PartOfDay, Status
+
+
+class DraftEntry(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    category: Category = Category.OTHER
+    activity: str | None = Field(default=None, max_length=40)
+    status: Status = Status.HAPPENED
+    day: date
+    start_min: int | None = Field(default=None, ge=0, lt=1440)
+    end_min: int | None = Field(default=None, gt=0, le=2880)
+    duration_min: int | None = Field(default=None, gt=0, le=1440)
+    part_of_day: PartOfDay | None = None
+    distance_km: float | None = Field(default=None, gt=0, le=2000)
+    place: str | None = Field(default=None, max_length=160)
+    people: list[str] = Field(default_factory=list, max_length=30)
+    foods: list[str] = Field(default_factory=list, max_length=30)
+    # Names of the fields above that were inferred, not said.
+    guessed: list[str] = Field(default_factory=list)
+
+
+class DraftStop(BaseModel):
+    title: str
+    start_day: date
+    end_day: date
+
+
+class DraftChapter(BaseModel):
+    title: str
+    type: ChapterType = ChapterType.TRIP
+    start_day: date
+    end_day: date
+    people: list[str] = Field(default_factory=list)
+    stops: list[DraftStop] = Field(default_factory=list)
+    guessed: list[str] = Field(default_factory=list)
+
+
+class Draft(BaseModel):
+    entries: list[DraftEntry] = Field(default_factory=list)
+    chapter: DraftChapter | None = None
+
+
+class Parser(Protocol):
+    """Turns typed words into a draft, or raises Unavailable. Never invents a time silently."""
+
+    def parse(self, text: str, *, now, day: date) -> Draft: ...

@@ -1,0 +1,16 @@
+[Unit]
+Description=Lifelog private Tailscale owner gate
+After=lifelog.service
+Wants=lifelog.service
+StartLimitIntervalSec=0
+
+[Service]
+EnvironmentFile=%h/.config/lifelog/host
+ExecStart=/usr/bin/python3 -I %h/Projects/lifelog/deploy/gateway.py
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=default.target

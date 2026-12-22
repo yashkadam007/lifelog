@@ -1,0 +1,13 @@
+[Unit]
+Description=Lifelog quick-add bridge to the Claude API
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/python3 -I %h/Projects/lifelog/deploy/claude_bridge.py
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=default.target

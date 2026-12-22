@@ -1,0 +1,7 @@
+[Unit]
+Description=Back up Lifelog and clear old deleted entries
+After=lifelog.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/podman exec lifelog-web python -m lifelog.services.nightly

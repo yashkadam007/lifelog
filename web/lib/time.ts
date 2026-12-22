@@ -1,0 +1,81 @@
+import type { Chapter, Entry } from "./types";
+
+/** Days are plain "YYYY-MM-DD" strings. Dates exist only inside this file, always at UTC midnight. */
+const asDate = (day: string) => new Date(`${day}T00:00:00Z`);
+const asDay = (date: Date) => date.toISOString().slice(0, 10);
+const show = (day: string, options: Intl.DateTimeFormatOptions) => asDate(day).toLocaleDateString("en-GB", { ...options, timeZone: "UTC" });
+
+export const addDays = (day: string, count: number) => asDay(new Date(asDate(day).getTime() + count * 864e5));
+export const daysBetween = (from: string, to: string) => Math.round((asDate(to).getTime() - asDate(from).getTime()) / 864e5);
+export const weekdayIndex = (day: string) => (asDate(day).getUTCDay() + 6) % 7;
+export const mondayOf = (day: string) => addDays(day, -weekdayIndex(day));
+export const monthStart = (day: string) => `${day.slice(0, 7)}-01`;
+export const addMonths = (day: string, count: number) => {
+  const date = asDate(monthStart(day));
+  date.setUTCMonth(date.getUTCMonth() + count);
+  return asDay(date);
+};
+export const isDay = (text: string | null): text is string => !!text && /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(asDate(text).getTime());
+
+export const longDay = (day: string) => show(day, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+export const shortDay = (day: string) => show(day, { weekday: "short", day: "numeric", month: "short" });
+export const weekdayDay = (day: string) => show(day, { weekday: "short", day: "numeric" });
+export const monthName = (day: string) => show(day, { month: "long", year: "numeric" });
+export const dayMonth = (day: string) => show(day, { day: "numeric", month: "short" });
+export const dayMonthYear = (day: string) => show(day, { day: "numeric", month: "short", year: "numeric" });
+
+export function dayName(day: string, today: string) {
+  const away = daysBetween(today, day);
+  return away === 0 ? "Today" : away === -1 ? "Yesterday" : away === 1 ? "Tomorrow" : show(day, { weekday: "long" });
+}
+
+export function dateRange(start: string, end: string | null) {
+  if (!end) return `${dayMonthYear(start)} – now`;
+  if (start === end) return dayMonthYear(start);
+  if (start.slice(0, 7) === end.slice(0, 7)) return `${Number(start.slice(8))} – ${dayMonthYear(end)}`;
+  return `${start.slice(0, 4) === end.slice(0, 4) ? dayMonth(start) : dayMonthYear(start)} – ${dayMonthYear(end)}`;
+}
+
+export function clock(minutes: number, withHalf = true) {
+  const m = ((minutes % 1440) + 1440) % 1440;
+  const hour = Math.floor(m / 60);
+  return `${hour % 12 || 12}:${String(m % 60).padStart(2, "0")}${withHalf ? (hour < 12 ? " AM" : " PM") : ""}`;
+}
+export const hourLabel = (hour: number) => `${hour % 12 || 12} ${hour % 24 < 12 ? "AM" : "PM"}`;
+
+export function clockRange(start: number, end: number | null) {
+  if (end === null) return clock(start);
+  const sameHalf = Math.floor(start / 720) === Math.floor(end / 720);
+  return `${clock(start, !sameHalf)} – ${clock(end)}`;
+}
+
+export function duration(minutes: number) {
+  const m = Math.round(minutes), hours = Math.floor(m / 60);
+  if (!hours) return `${m} min`;
+  return m % 60 ? `${hours} h ${m % 60} m` : `${hours} h`;
+}
+export const hoursText = (minutes: number) => `${minutes >= 600 ? Math.round(minutes / 60) : Math.round(minutes / 6) / 10} h`;
+export const km = (value: number) => `${Math.round(value * 10) / 10} km`;
+
+/** For <input type="time">. */
+export const toInput = (minutes: number | null) => minutes === null ? "" : `${String(Math.floor(minutes / 60) % 24).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+export const fromInput = (text: string) => /^\d{2}:\d{2}/.test(text) ? Number(text.slice(0, 2)) * 60 + Number(text.slice(3, 5)) : null;
+
+export function entryWhen(entry: Pick<Entry, "start_min" | "end_min" | "minutes" | "part_of_day">) {
+  if (entry.start_min !== null) return clockRange(entry.start_min, entry.end_min);
+  const part = entry.part_of_day && entry.part_of_day[0].toUpperCase() + entry.part_of_day.slice(1);
+  return [part ?? "Any time", entry.minutes && duration(entry.minutes)].filter(Boolean).join(" · ");
+}
+
+export const entryName = (entry: Entry) =>
+  entry.place && !entry.title.toLowerCase().includes(entry.place.name.toLowerCase())
+    ? `${entry.title} · ${entry.place.name}` : entry.title;
+
+/** "day 6 of 9" for trips, "week 14 of 18" for anything longer than three weeks. */
+export function progress(chapter: Chapter, day: string) {
+  const done = daysBetween(chapter.start_day, day) + 1;
+  const total = chapter.end_day ? daysBetween(chapter.start_day, chapter.end_day) + 1 : null;
+  if (total !== null && total <= 21) return `day ${done} of ${total}`;
+  const week = Math.ceil(done / 7);
+  return total ? `week ${week} of ${Math.ceil(total / 7)}` : `week ${week}`;
+}

@@ -1,0 +1,25 @@
+services:
+  web:
+    image: localhost/lifelog:stable
+    container_name: lifelog-web
+    environment:
+      LIFELOG_HOSTS: "${LIFELOG_HOSTS}"
+      LIFELOG_TIMEZONE: "${LIFELOG_TIMEZONE}"
+      LIFELOG_CLAUDE_SOCKET: /run/claude/bridge.sock
+      LIFELOG_FITLOG_SOCKET: /run/fitlog/web.sock
+      LIFELOG_FITLOG_HOST: "${LIFELOG_FITLOG_HOST}"
+      LIFELOG_FITLOG_URL: "${LIFELOG_FITLOG_URL}"
+    volumes:
+      - "${HOME}/.local/share/lifelog:/data:Z"
+      - "${HOME}/.local/share/lifelog-backups:/backups:Z"
+      - "${HOME}/.local/state/lifelog/socket:/run/lifelog:Z"
+      - "${HOME}/.local/state/lifelog/claude:/run/claude:ro"
+      - "${LIFELOG_FITLOG_SOCKET_DIR}:/run/fitlog:ro"
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    restart: unless-stopped
+    mem_limit: 512m
