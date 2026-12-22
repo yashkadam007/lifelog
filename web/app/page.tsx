@@ -4,6 +4,8 @@ import { useSearchParams } from "next/navigation";
 import { useApi } from "@/lib/api";
 import { Icon } from "@/components/Icon";
 import { useShell } from "@/components/Shell";
+import { Ongoing } from "@/components/Ongoing";
+import { DayTasks } from "@/components/Tasks";
 import { Timeline } from "@/components/Timeline";
 import { Problem, Stepper, ViewTabs } from "@/components/Views";
 import { dateRange, dayName, entryName, hoursText, isDay, km, longDay, progress } from "@/lib/time";
@@ -25,6 +27,7 @@ export default function Today() {
       <div className="head-tools">{day && <Link className="link" href="/" aria-label="Back to today">Today</Link>}<ViewTabs here="day" day={view.day} /><Stepper unit="day" day={view.day} /></div>
     </header>
     <button className="ask" onClick={() => log({ day })}><Icon name="plus" size={20} /><span>Log anything, any day: “gym 6 to 8”, “ran 15 km for 2 hours on Tuesday”</span><kbd>⌘K</kbd></button>
+    {view.ongoing.map((e) => <Ongoing key={e.id} entry={e} view={view} />)}
     <div className="columns">
       <Timeline key={view.day} view={view} />
       <aside>
@@ -32,6 +35,7 @@ export default function Today() {
           <small>{view.day === view.today ? "You’re inside a chapter" : "Inside a chapter"}</small><strong>{main.title}</strong>
           <span>{dateRange(main.start_day, main.end_day)} · {progress(main, view.day)}</span></Link>}
         {others.map((c) => <Link key={c.id} href={`/chapter/?id=${c.id}`} className="also"><strong>{c.title}</strong><span>{progress(c, view.day)}</span></Link>)}
+        <DayTasks view={view} />
         <section className="panel"><h2>{day ? "This day" : "Today so far"}</h2>
           <div className="quad">
             <div><b>{summary.entries}</b><span>{summary.entries === 1 ? "entry" : "entries"}</span></div>

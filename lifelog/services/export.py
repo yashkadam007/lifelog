@@ -6,8 +6,11 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from lifelog.crud import categories as category_crud
 from lifelog.crud import chapters as chapter_crud
 from lifelog.crud import entries as entry_crud
+from lifelog.crud import names as name_crud
+from lifelog.crud import tasks as task_crud
 from lifelog.db.models import Entry
 from lifelog.services.membership import includes
 
@@ -16,7 +19,7 @@ def _clock(minutes: int | None) -> str:
     return "" if minutes is None else f"{minutes // 60 % 24:02}:{minutes % 60:02}"
 
 
-def _row(entry: Entry, chapters: list[str]) -> dict[str, Any]:
+def _row(entry: Entry, chapters: list[str], categories: dict[str, str]) -> dict[str, Any]:
     return {
         "id": entry.id,
         "day": entry.day.isoformat(),
@@ -26,7 +29,7 @@ def _row(entry: Entry, chapters: list[str]) -> dict[str, Any]:
         "part_of_day": entry.part_of_day,
         "timezone": entry.timezone,
         "title": entry.title,
-        "category": entry.category,
+        "category": categories.get(entry.category, entry.category),
         "activity": entry.activity,
         "status": entry.status,
         "distance_km": entry.distance_km,
@@ -34,6 +37,7 @@ def _row(entry: Entry, chapters: list[str]) -> dict[str, Any]:
         "people": [p.name for p in entry.people],
         "foods": entry.foods,
         "chapters": chapters,
+        "during": entry.parent_id,
         "note": entry.note,
         "said": entry.said,
         "fields": entry.fields,
@@ -44,21 +48,30 @@ def _row(entry: Entry, chapters: list[str]) -> dict[str, Any]:
 
 def as_json(db: Session) -> dict[str, Any]:
     chapters = chapter_crud.everything(db)
+    categories = {c.key: c.name for c in category_crud.everything(db)}
     titles = {c.id: c.title for c in chapters}
     return {
         "format": "lifelog/1",
         "entries": [
-            _row(e, [c.title for c in chapters if includes(c, e)]) for e in entry_crud.between(db, None, None)
+            _row(e, [c.title for c in chapters if includes(c, e)], categories)
+            for e in entry_crud.between(db, None, None)
         ],
         "chapters": [
             {
                 "id": c.id, "title": c.title, "type": c.type, "start": c.start_day.isoformat(),
                 "end": c.end_day.isoformat() if c.end_day else None, "inside": titles.get(c.parent_id or ""),
                 "people": [p.name for p in c.people], "goal": c.goal, "note": c.note,
-                "rule": {"category": c.rule_category, "word": c.rule_word},
+                "rule": {"category": categories.get(c.rule_category or ""), "word": c.rule_word},
             }
             for c in chapters
         ],
+        "to_do": [
+            {"title": t.title, "note": t.note, "day": t.day and t.day.isoformat(),
+             "done": t.done_day and t.done_day.isoformat()}
+            for t in [*task_crud.open_tasks(db), *task_crud.done(db, limit=None)]
+        ],
+        "people": [{"name": p.name, "relation": p.relation, "note": p.note} for p in name_crud.everyone(db)],
+        "categories": list(categories.values()),
     }  # fmt: skip
 
 

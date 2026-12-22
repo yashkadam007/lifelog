@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from lifelog.api.routes import router
+from lifelog.api.routes import open_router, router
 from lifelog.config import get_settings
 from lifelog.db.session import migrate, unit_of_work
 from lifelog.errors import LifelogError
@@ -26,6 +26,9 @@ HEADERS = {
 
 
 def sync_once() -> None:
+    with unit_of_work() as db:
+        if sync.paused(db):
+            return
     try:
         workouts = sync.fitlog_source().workouts()
         with unit_of_work() as db:
@@ -96,6 +99,7 @@ def create_app() -> FastAPI:
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    app.include_router(open_router)
     app.include_router(router)
     if settings.web_dir.is_dir():
         app.mount("/", StaticFiles(directory=settings.web_dir, html=True))

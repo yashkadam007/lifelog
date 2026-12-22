@@ -1,0 +1,166 @@
+from datetime import date
+
+import pytest
+
+from lifelog.parsing.query import read_query
+from lifelog.vocabulary import BUILT_IN
+
+TODAY = date(2026, 11, 9)
+
+
+def read(text):
+    query = read_query(
+        text, today=TODAY, people=["Sam", "Mary Ann"], places=["Old Mill", "Riverton"], categories=BUILT_IN
+    )
+    return {k: (str(v) if isinstance(v, date) else v) for k, v in vars(query).items() if v}
+
+
+@pytest.mark.parametrize(
+    "text, understood",
+    [
+        ("dinners with Sam", {"words": ["dinners"], "people": ["Sam"]}),
+        ("every run over 15 km", {"activity": "run", "least_km": 15}),
+        ("runs under 5k last year", {"activity": "run", "most_km": 5, "start": "2025-01-01", "end": "2025-12-31"}),
+        ("what did I do in March", {"start": "2026-03-01", "end": "2026-03-31"}),
+        ("what did we do in December", {"start": "2025-12-01", "end": "2025-12-31"}),
+        ("when did I last go to Riverton?", {"place": "Riverton", "wants_latest": True}),
+        ("food at old mill since June 2025", {"category": "food", "place": "Old Mill", "start": "2025-06-01"}),
+        ("mary ann in 2024", {"people": ["Mary Ann"], "start": "2024-01-01", "end": "2024-12-31"}),
+        ("movies last week", {"words": ["movies"], "start": "2026-11-02", "end": "2026-11-08"}),
+        ("gym over 2 hours", {"activity": "gym", "least_minutes": 120}),
+        ("half marathon", {"words": ["half", "marathon"]}),
+        ("market on 3 Nov", {"words": ["market"], "start": "2026-11-03", "end": "2026-11-03"}),
+        ("before 2025", {"end": "2024-12-31"}),
+        ("last 10 days", {"start": "2026-10-30", "end": "2026-11-09"}),
+    ],
+)  # fmt: skip
+def test_reads_a_search(text, understood):
+    assert read(text) == understood
+
+
+@pytest.fixture
+def log(add):
+    add("Dinner", day="2025-10-21", category="food", start_min=1200, end_min=1305, place="Old Mill, Riverton, Upland",
+        people=["Sam"], foods=["Fish thali"])  # fmt: skip
+    add("Dinner", day="2026-11-08", category="food", start_min=1200, end_min=1350, place="Old Mill, Riverton, Upland",
+        people=["Sam", "Alex"], foods=["Fish thali", "Soup"])  # fmt: skip
+    add(
+        "Long run",
+        day="2026-10-04",
+        category="exercise",
+        activity="run",
+        distance_km=18,
+        start_min=360,
+        end_min=480,
+    )
+    add("Walk", day="2026-10-05", people=["Sammy"], place="Riverton, Upland", duration_min=30)
+    add("Skipped dinner", day="2026-10-06", status="skipped", people=["Sam"])
+
+
+def test_search(api, log):
+    find = lambda q, **more: api.get("/api/search", params={"q": q, **more}).json()  # noqa: E731
+    found = find("dinners with Sam")
+    assert [e["day"] for e in found["entries"]] == ["2026-11-08", "2025-10-21"]
+    assert (found["first_day"], found["last_day"], found["summary"]["logged_minutes"]) == (
+        "2025-10-21",
+        "2026-11-08",
+        255,
+    )
+    assert [e["title"] for e in find("run over 15 km")["entries"]] == ["Long run"]
+    assert len(find("Upland")["entries"]) == 3  # everything inside it counts
+    assert [e["title"] for e in find("soup")["entries"]] == ["Dinner"]
+    assert (
+        len(find("dinner in 2025")["entries"]) == 1
+        and len(find("dinner in 2025", without="when")["entries"]) == 2
+    )
+    assert find("the")["entries"] == [] and find("zebra")["entries"] == []
+
+
+def test_year(api, log):
+    api.post(
+        "/api/chapters",
+        json={"title": "Upland", "type": "trip", "start_day": "2026-11-07", "end_day": "2026-11-20"},
+    )
+    year = api.get("/api/year?year=2026").json()
+    assert (year["summary"]["entries"], year["runs"], year["summary"]["run_km"], year["days_away"]) == (
+        3,
+        1,
+        18,
+        3,
+    )
+    assert year["new_places"] == 1  # Riverton itself; Old Mill was new in 2025
+    assert [p["entries"] for p in year["periods"]][9:] == [2, 1, 0]
+    assert year["years"] == [2025, 2026] and year["people"][0] == {"name": "Alex", "times": 1, "minutes": 150}
+    assert year["waking_share"] == pytest.approx((60 + 150) / (313 * 960))
+    every = api.get("/api/year").json()
+    assert [p["label"] for p in every["periods"]] == ["2025", "2026"] and every["start"] == "2025-10-21"
+
+
+def test_people(api, log):
+    cards = api.get("/api/people").json()
+    assert [(c["person"]["name"], c["times"], c["minutes"]) for c in cards] == [
+        ("Sam", 2, 255),
+        ("Alex", 1, 150),
+        ("Sammy", 1, 30),
+    ]
+    sam, sammy = cards[0]["person"]["id"], cards[2]["person"]["id"]
+    detail = api.get("/api/people/sam").json()
+    assert (detail["also"], detail["places"], detail["months"][-1]) == (
+        [["Alex", 1]],
+        [["Old Mill", 2]],
+        ["2026-11", 1],
+    )
+    assert len(detail["months"]) == 12 and detail["months"][0][0] == "2025-12"
+
+    assert api.patch(f"/api/people/{sammy}", json={"name": "sam"}).status_code == 422
+    api.patch(f"/api/people/{sammy}", json={"relation": "Friend", "note": "Likes tea"})
+    merged = api.post(f"/api/people/{sammy}/merge", json={"into": sam}).json()
+    assert (merged["name"], merged["relation"], merged["note"]) == ("Sam", "Friend", "Likes tea")
+    assert api.get("/api/people/sam").json()["times"] == 3
+    assert api.get("/api/people/Sammy").status_code == 404
+    assert api.post(f"/api/people/{sam}/merge", json={"into": sam}).status_code == 422
+
+
+def test_merging_people_who_share_an_entry(api, add):
+    entry = add("Lunch", people=["Bob", "Robert"])
+    api.post("/api/people/Bob/merge", json={"into": "Robert"})
+    assert api.get(f"/api/entries/{entry['id']}").json()["entry"]["people"] == ["Robert"]
+
+
+def test_atlas(api, log):
+    atlas = api.get("/api/atlas").json()
+    visits = {c["place"]["name"]: c["visits"] for c in atlas["places"]}
+    assert visits == {"Riverton": 3, "Upland": 3, "Old Mill": 2}
+    assert [(f["name"], f["times"]) for f in atlas["foods"]] == [("Fish thali", 2), ("Soup", 1)]
+    ids = {c["place"]["name"]: c["place"]["id"] for c in atlas["places"]}
+    town = api.get(f"/api/places/{ids['Riverton']}").json()
+    assert ([p["name"] for p in town["around"]], [c["place"]["name"] for c in town["children"]]) == (
+        ["Upland"],
+        ["Old Mill"],
+    )
+    assert (
+        api.put(
+            f"/api/places/{ids['Upland']}", json={"name": "Upland", "inside": "Riverton, Upland"}
+        ).status_code
+        == 422
+    )
+    assert api.post(f"/api/places/{ids['Upland']}/merge", json={"into": ids["Riverton"]}).status_code == 422
+
+    moved = api.put(
+        f"/api/places/{ids['Old Mill']}", json={"name": "The Mill", "inside": "Hilltop, Upland"}
+    ).json()
+    assert moved["path"] == ["The Mill", "Hilltop", "Upland"]
+    api.post(f"/api/places/{ids['Old Mill']}/merge", json={"into": ids["Riverton"]})
+    assert {c["place"]["name"]: c["visits"] for c in api.get("/api/atlas").json()["places"]} == {
+        "Riverton": 3,
+        "Upland": 3,
+    }
+
+
+def test_splitting_or_counting_both(api, add):
+    add("Run", category="exercise", start_min=360, end_min=420)
+    add("Audiobook", category="learning", start_min=360, end_min=420)
+    share = lambda: api.get("/api/year?year=2026").json()["summary"]  # noqa: E731
+    assert share()["category_minutes"] == {"exercise": 30, "learning": 30}
+    api.patch("/api/preferences", json={"overlap": "both"})
+    assert share()["category_minutes"] == {"exercise": 60, "learning": 60} and share()["logged_minutes"] == 60

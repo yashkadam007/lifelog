@@ -38,6 +38,7 @@ export default function Month() {
             const list = shown.filter((e) => e.day === d);
             return <Link key={d} href={`/?day=${d}`} className={`month-day ${d.slice(0, 7) === first.slice(0, 7) ? "" : "outside"}`} aria-label={`${d}, ${list.length} entries`}>
               <b className={d === view.today ? "today" : ""}>{Number(d.slice(8))}</b><div style={{ height }} />
+              {view.tasks.filter((t) => t.day === d).slice(0, 2).map((t) => <span key={t.id} className="mini todo">{t.title}</span>)}
               {list.slice(0, 3).map((e) => <span key={e.id} className={`mini c-${e.category} ${e.status}`}>{e.activity === "run" && e.distance_km ? <><i>Run </i>{km(e.distance_km)}</> : entryName(e)}</span>)}
               {list.length > 3 && <small>+{list.length - 3}<i> more</i></small>}
             </Link>;

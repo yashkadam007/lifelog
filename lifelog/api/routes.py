@@ -3,11 +3,13 @@
 from datetime import date, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Response
+from fastapi import APIRouter, Body, Cookie, Depends, Query, Response
 from fastapi.responses import JSONResponse
 
 from lifelog.api.deps import Db
 from lifelog.api.schemas import (
+    AtlasOut,
+    CategoryOut,
     ChapterDetailOut,
     ChapterListOut,
     ChapterOut,
@@ -17,32 +19,91 @@ from lifelog.api.schemas import (
     DraftRequest,
     EntryDetailOut,
     EntryOut,
+    MergeIn,
+    PersonCardOut,
+    PersonDetailOut,
+    PersonOut,
+    PlaceDetailOut,
+    PlaceOut,
+    PreferencesOut,
     RangeOut,
+    ResultsOut,
     StatusOut,
     SuggestionOut,
     SyncOut,
+    TaskListOut,
+    TaskOut,
+    YearOut,
 )
 from lifelog.config import get_settings
+from lifelog.crud import categories as category_crud
 from lifelog.crud import entries as entry_crud
 from lifelog.crud import names as name_crud
+from lifelog.crud import preferences as preference_crud
 from lifelog.crud import sync_states as sync_crud
-from lifelog.services import chapters, days, drafts, entries, export, nightly, sync
+from lifelog.services import (
+    chapters,
+    days,
+    drafts,
+    entries,
+    export,
+    nightly,
+    passcode,
+    people,
+    places,
+    preferences,
+    search,
+    sync,
+    tasks,
+    years,
+)
 
-router = APIRouter(prefix="/api")
+COOKIE = "lifelog_unlock"
+Token = Annotated[str | None, Cookie(alias=COOKIE)]
+
+
+def _unlocked(db: Db, token: Token = None) -> None:
+    passcode.check(db, token)
+
+
+router = APIRouter(prefix="/api", dependencies=[Depends(_unlocked)])
+open_router = APIRouter(prefix="/api")  # reachable while locked
+
+
+@open_router.post("/unlock", status_code=204)
+def unlock(db: Db, attempt: passcode.Attempt, response: Response) -> None:
+    _remember(response, passcode.unlock(db, attempt.passcode))
+
+
+@open_router.post("/lock", status_code=204)
+def lock(response: Response, token: Token = None) -> None:
+    passcode.lock(token)
+    response.delete_cookie(COOKIE, path="/api")
+
+
+def _remember(response: Response, token: str | None) -> None:
+    if token:
+        response.set_cookie(COOKIE, token, path="/api", httponly=True, samesite="strict")
 
 
 @router.get("/status")
 def status(db: Db) -> StatusOut:
     settings = get_settings()
+    now = settings.now()
     state = sync_crud.get(db, sync.FITLOG)
     return StatusOut(
-        today=settings.now().date(),
+        today=now.date(),
+        now_min=now.hour * 60 + now.minute,
         timezone=settings.timezone,
         claude=bool(settings.claude_socket and settings.claude_socket.exists()),
-        fitlog=SyncOut(connected=settings.fitlog_socket is not None, succeeded_at=state.succeeded_at,
+        fitlog=SyncOut(connected=settings.fitlog_socket is not None, paused=sync.paused(db),
+                       succeeded_at=state.succeeded_at,
                        failed_at=state.failed_at, error=state.error, seen=state.seen),
         fitlog_url=settings.fitlog_url,
         last_backup=nightly.latest_backup(settings.backup_dir),
+        categories=[CategoryOut.model_validate(c) for c in category_crud.everything(db)],
+        preferences=PreferencesOut.model_validate(preference_crud.get(db)),
+        locked=passcode.is_on(db),
         people=name_crud.all_people(db),
         places=name_crud.all_places(db),
     )  # fmt: skip
@@ -102,6 +163,125 @@ def restore_entry(db: Db, entry_id: str) -> EntryOut:
     return EntryOut.model_validate(entries.restore(db, entry_id))
 
 
+@router.post("/entries/{entry_id}/finish")
+def finish_entry(db: Db, entry_id: str, item: entries.Finish) -> list[EntryOut]:
+    return [EntryOut.model_validate(e) for e in entries.finish(db, entry_id, item)]
+
+
+@router.get("/tasks")
+def list_tasks(db: Db) -> TaskListOut:
+    return TaskListOut.model_validate(tasks.everything(db))
+
+
+@router.post("/tasks", status_code=201)
+def add_tasks(
+    db: Db, items: Annotated[list[tasks.NewTask], Body(min_length=1, max_length=20)]
+) -> list[TaskOut]:
+    return [TaskOut.model_validate(tasks.create(db, item)) for item in items]
+
+
+@router.patch("/tasks/{task_id}")
+def change_task(db: Db, task_id: str, changes: tasks.TaskChange) -> TaskOut:
+    return TaskOut.model_validate(tasks.change(db, task_id, changes))
+
+
+@router.post("/tasks/{task_id}/done")
+def finish_task(db: Db, task_id: str) -> TaskOut:
+    return TaskOut.model_validate(tasks.finish(db, task_id, None))
+
+
+@router.post("/tasks/{task_id}/reopen")
+def reopen_task(db: Db, task_id: str) -> TaskOut:
+    return TaskOut.model_validate(tasks.reopen(db, task_id))
+
+
+@router.delete("/tasks/{task_id}", status_code=204)
+def delete_task(db: Db, task_id: str) -> None:
+    tasks.remove(db, task_id)
+
+
+@router.get("/search")
+def get_search(
+    db: Db, q: Annotated[str, Query(min_length=1, max_length=300)], without: str = ""
+) -> ResultsOut:
+    return ResultsOut.model_validate(search.search(db, q, set(without.split(","))))
+
+
+@router.get("/year")
+def get_year(db: Db, year: Annotated[int | None, Query(ge=1900, le=2200)] = None) -> YearOut:
+    return YearOut.model_validate(years.year(db, year))
+
+
+@router.get("/people")
+def list_people(db: Db) -> list[PersonCardOut]:
+    return [PersonCardOut.model_validate(p) for p in people.everyone(db)]
+
+
+@router.get("/people/{key}")
+def get_person(db: Db, key: str) -> PersonDetailOut:
+    return PersonDetailOut.model_validate(people.detail(db, key))
+
+
+@router.patch("/people/{person_id}")
+def change_person(db: Db, person_id: str, changes: people.PersonChange) -> PersonOut:
+    return PersonOut.model_validate(people.change(db, person_id, changes))
+
+
+@router.post("/people/{person_id}/merge")
+def merge_person(db: Db, person_id: str, item: MergeIn) -> PersonOut:
+    return PersonOut.model_validate(people.merge(db, person_id, item.into))
+
+
+@router.get("/atlas")
+def get_atlas(db: Db) -> AtlasOut:
+    return AtlasOut.model_validate(places.atlas(db))
+
+
+@router.get("/places/{place_id}")
+def get_place(db: Db, place_id: str) -> PlaceDetailOut:
+    return PlaceDetailOut.model_validate(places.detail(db, place_id))
+
+
+@router.put("/places/{place_id}")
+def change_place(db: Db, place_id: str, item: places.PlaceChange) -> PlaceOut:
+    return PlaceOut.model_validate(places.change(db, place_id, item))
+
+
+@router.post("/places/{place_id}/merge")
+def merge_place(db: Db, place_id: str, item: MergeIn) -> PlaceOut:
+    return PlaceOut.model_validate(places.merge(db, place_id, item.into))
+
+
+@router.patch("/preferences")
+def change_preferences(db: Db, changes: preferences.PreferenceChange) -> PreferencesOut:
+    return PreferencesOut.model_validate(preferences.change(db, changes))
+
+
+@router.post("/categories", status_code=201)
+def add_category(db: Db, item: preferences.CategoryInput) -> CategoryOut:
+    return CategoryOut.model_validate(preferences.add_category(db, item))
+
+
+@router.put("/categories/{key}")
+def change_category(db: Db, key: str, item: preferences.CategoryInput) -> CategoryOut:
+    return CategoryOut.model_validate(preferences.change_category(db, key, item))
+
+
+@router.delete("/categories/{key}", status_code=204)
+def delete_category(db: Db, key: str) -> None:
+    preferences.remove_category(db, key)
+
+
+@router.put("/passcode", status_code=204)
+def change_passcode(db: Db, item: passcode.NewPasscode, response: Response) -> None:
+    _remember(response, passcode.change(db, item))
+
+
+@router.post("/erase", status_code=204)
+def erase(db: Db, _confirmed: preferences.Erase) -> None:
+    preferences.erase(db)
+
+
 @router.get("/chapters")
 def list_chapters(db: Db) -> ChapterListOut:
     return ChapterListOut.model_validate(
@@ -136,6 +316,7 @@ def choose_entry(db: Db, chapter_id: str, entry_id: str, choice: ChoiceIn) -> No
 
 @router.post("/sync")
 def sync_now(db: Db) -> dict[str, int]:
+    sync.resume(db)
     return {"added": sync.apply_workouts(db, sync.fitlog_source().workouts())}
 
 

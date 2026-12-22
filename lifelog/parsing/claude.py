@@ -1,6 +1,6 @@
 """Quick add through Claude, by way of the bridge process that holds the API key (deploy/claude_bridge.py).
 
-Only the typed sentence, the date and time, and the timezone-free day leave this machine. Known people and
+Only the typed sentence, the date and time, and the category names leave this machine. Known people and
 places are matched locally afterwards.
 """
 
@@ -13,8 +13,8 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from lifelog.errors import Unavailable
-from lifelog.parsing.draft import Draft, DraftEntry
-from lifelog.vocabulary import Status
+from lifelog.parsing.draft import Draft, DraftEntry, DraftTask
+from lifelog.vocabulary import BUILT_IN, CategoryWords, Status
 
 FIELDS = {"title", "category", "activity", "day", "part_of_day", "distance_km", "place", "people", "foods"}
 
@@ -23,16 +23,21 @@ class ClaudeParser:
     def __init__(self, bridge: Path, *, timeout: float = 45):
         self._bridge, self._timeout = bridge, timeout
 
-    def parse(self, text: str, *, now: datetime, day: date) -> Draft:
+    def parse(self, text: str, *, now: datetime, day: date, known: list[CategoryWords] = BUILT_IN) -> Draft:
         request = {
             "text": text,
             "now": now.isoformat(timespec="minutes"),
             "weekday": f"{now:%A}",
             "day": day.isoformat(),
+            "categories": [list(c) for c in known],
         }
         reply = self._ask(request)
         try:
-            return Draft(entries=[_entry(item, now) for item in reply["entries"][:10]])
+            return Draft(
+                entries=[_entry(item, now) for item in reply["entries"][:10]],
+                tasks=[_task(item, now.date()) for item in reply.get("todos", [])[:10]],
+                finished=bool(reply.get("finished")),
+            )
         except (ValidationError, KeyError, TypeError, ValueError, AttributeError) as error:
             raise Unavailable("Claude's answer didn't make sense.") from error
 
@@ -60,6 +65,13 @@ def _minutes(clock: str | None) -> int | None:
     return int(match[1]) % 24 * 60 + int(match[2])
 
 
+def _task(item: dict, today: date) -> DraftTask:
+    task = DraftTask(title=item["title"], day=item.get("day"))
+    if task.day and task.day < today:
+        task.day = None
+    return task
+
+
 def _entry(item: dict, now: datetime) -> DraftEntry:
     start, end, duration = _minutes(item.get("start")), _minutes(item.get("end")), item.get("duration_min")
     if start is None:
@@ -76,6 +88,11 @@ def _entry(item: dict, now: datetime) -> DraftEntry:
         entry.day == now.date() and start is not None and start > now.hour * 60 + now.minute
     ):
         entry.status = Status.PLANNED
+    elif item.get("ongoing") and entry.day == now.date() and end is None and not duration:
+        entry.status, entry.part_of_day = Status.ONGOING, None
+        if start is None:
+            entry.start_min = now.hour * 60 + now.minute
+            item = {**item, "guessed": [*(item.get("guessed") or []), "start"]}
     names = {"start": "time", "end": "time", "duration_min": "time"}
     guessed = {names.get(g, g) for g in item.get("guessed") or []} & (FIELDS | {"time"})
     entry.guessed = sorted(guessed)

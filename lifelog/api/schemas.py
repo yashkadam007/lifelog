@@ -23,6 +23,7 @@ class PlaceOut(View):
 
 class EntryOut(View):
     id: str
+    parent_id: str | None
     title: str
     category: str
     activity: str | None
@@ -41,6 +42,21 @@ class EntryOut(View):
     source: str
 
     _people = field_validator("people", mode="before")(_names)
+
+
+class TaskOut(View):
+    id: str
+    title: str
+    note: str
+    day: date | None
+    done_day: date | None
+    entry_id: str | None
+
+
+class TaskListOut(View):
+    today: date
+    open: list[TaskOut]
+    done: list[TaskOut]
 
 
 class ChapterOut(View):
@@ -78,6 +94,8 @@ class DayOut(View):
     now_min: int
     entries: list[EntryOut]
     carried: list[EntryOut]
+    ongoing: list[EntryOut]
+    tasks: list[TaskOut]
     chapters: list[ChapterOut]
     summary: SummaryOut
     waking_minutes: int
@@ -92,11 +110,14 @@ class RangeOut(View):
     today: date
     entries: list[EntryOut]
     chapters: list[ChapterOut]
+    tasks: list[TaskOut]
     summary: SummaryOut
 
 
 class EntryDetailOut(View):
     entry: EntryOut
+    parent: EntryOut | None
+    inside: list[EntryOut]
     chapters: list[ChapterOut]
     before: EntryOut | None
     after: EntryOut | None
@@ -124,6 +145,132 @@ class ChapterDetailOut(ChapterCardOut):
     weekly_km: list[tuple[date, float]]
 
 
+class QueryOut(View):
+    words: list[str]
+    category: str | None
+    activity: str | None
+    people: list[str]
+    place: str | None
+    start: date | None
+    end: date | None
+    least_km: float | None
+    most_km: float | None
+    least_minutes: int | None
+    most_minutes: int | None
+    wants_latest: bool
+
+
+class ResultsOut(View):
+    query: QueryOut
+    entries: list[EntryOut]
+    summary: SummaryOut
+    chapters: list[ChapterOut]
+    first_day: date | None
+    last_day: date | None
+
+
+class PeriodOut(View):
+    label: str
+    entries: int
+    minutes: int
+    run_km: float
+
+
+class PersonTimeOut(View):
+    name: str
+    times: int
+    minutes: int
+
+
+class YearOut(View):
+    year: int | None
+    years: list[int]
+    start: date
+    end: date
+    summary: SummaryOut
+    overlap: str
+    periods: list[PeriodOut]
+    chapters: list[ChapterOut]
+    runs: int
+    days_away: int
+    new_places: int
+    waking_share: float
+    people: list[PersonTimeOut]
+
+
+class PersonOut(View):
+    id: str
+    name: str
+    relation: str
+    note: str
+
+
+class PersonCardOut(View):
+    person: PersonOut
+    times: int
+    minutes: int
+    last: EntryOut | None
+    often: list[str]
+
+
+class PersonDetailOut(PersonCardOut):
+    today: date
+    first_day: date | None
+    months: list[tuple[str, int]]
+    together: list[tuple[str, int]]
+    also: list[tuple[str, int]]
+    places: list[tuple[str, int]]
+    entries: list[EntryOut]
+
+
+class AtlasPlaceOut(PlaceOut):
+    parent_id: str | None
+
+
+class PlaceCardOut(View):
+    place: AtlasPlaceOut
+    visits: int
+    days: int
+    minutes: int
+    run_km: float
+    first_day: date | None
+    last_day: date | None
+
+
+class FoodOut(View):
+    name: str
+    times: int
+    last: EntryOut
+
+
+class AtlasOut(View):
+    today: date
+    places: list[PlaceCardOut]
+    foods: list[FoodOut]
+
+
+class PlaceDetailOut(PlaceCardOut):
+    today: date
+    around: list[AtlasPlaceOut]
+    children: list[PlaceCardOut]
+    entries: list[EntryOut]
+    foods: list[tuple[str, int]]
+    people: list[tuple[str, int]]
+
+
+class CategoryOut(View):
+    key: str
+    name: str
+    colour: str
+    words: str
+
+
+class PreferencesOut(View):
+    waking_start: int
+    waking_end: int
+    overlap: str
+
+
 class DraftRequest(BaseModel):
     text: str = Field(min_length=1, max_length=600)
     day: date | None = None
@@ -134,11 +281,13 @@ class SuggestionOut(View):
     draft: Draft
     inside: list[list[str]]
     visits: list[int]
+    finishing: EntryOut | None
     already_logged: int
 
 
 class SyncOut(View):
     connected: bool
+    paused: bool
     succeeded_at: datetime | None = None
     failed_at: datetime | None = None
     error: str | None = None
@@ -147,17 +296,25 @@ class SyncOut(View):
 
 class StatusOut(View):
     today: date
+    now_min: int
     timezone: str
     claude: bool
     fitlog: SyncOut
     fitlog_url: str
     last_backup: str | None
+    categories: list[CategoryOut]
+    preferences: PreferencesOut
+    locked: bool  # a passcode is set
     people: list[str]
     places: list[str]
 
 
 class ChoiceIn(BaseModel):
     included: bool | None
+
+
+class MergeIn(BaseModel):
+    into: str
 
 
 class Created(BaseModel):

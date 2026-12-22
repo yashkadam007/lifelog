@@ -16,8 +16,11 @@ A private log for one person. Read `CONTEXT.md` for the words and `docs/adr/` fo
 | `web/` | Static Next.js. `lib/time.ts` is the only place that builds dates. |
 
 - Never store a derived fact. Membership, totals and visit counts are worked out when asked for.
+- Category names and colours are data. `Shell` writes each one's `c-<key>` class; use a `tone-` class for anything that isn't a category.
+- Never let Alembic rebuild `entries` (batch mode). Dropping the old table would cascade into every linked person and food.
 - `services/entries.set_time` is the only code that writes an entry's time.
 - Change a table by adding a migration: `uv run alembic revision --autogenerate -m "..."`.
+- Planned work is in `TODO.md`. Remove an item when it ships.
 - No real entries, names or addresses in code, tests or commits.
 
 ## Check your work

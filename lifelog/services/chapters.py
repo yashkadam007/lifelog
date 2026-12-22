@@ -7,14 +7,16 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from lifelog.config import get_settings
+from lifelog.crud import categories as category_crud
 from lifelog.crud import chapters as chapter_crud
 from lifelog.crud import entries as entry_crud
 from lifelog.crud import names as name_crud
+from lifelog.crud import preferences as preference_crud
 from lifelog.db.models import Chapter, ChapterChoice, Entry
 from lifelog.errors import Invalid
 from lifelog.services.membership import includes
 from lifelog.services.summaries import Summary, summarise, weekly_run_km
-from lifelog.vocabulary import Category, ChapterType
+from lifelog.vocabulary import ChapterType
 
 
 class ChapterInput(BaseModel):
@@ -25,7 +27,7 @@ class ChapterInput(BaseModel):
     start_day: date
     end_day: date | None = None
     parent_id: str | None = None
-    rule_category: Category | None = None
+    rule_category: str | None = None
     rule_word: str | None = Field(default=None, max_length=40)
     goal: str = Field(default="", max_length=300)
     note: str = Field(default="", max_length=5000)
@@ -102,9 +104,12 @@ def cards(db: Session) -> list[ChapterCard]:
     entries = (
         entry_crud.between(db, min((c.start_day for c in chapters), default=None), None) if chapters else []
     )
+    overlap = preference_crud.get(db).overlap
     return [
         ChapterCard(
-            c, summarise(e for e in entries if includes(c, e)), [x for x in chapters if x.parent_id == c.id]
+            c,
+            summarise((e for e in entries if includes(c, e)), overlap),
+            [x for x in chapters if x.parent_id == c.id],
         )
         for c in chapters
     ]
@@ -126,7 +131,7 @@ def detail(db: Session, chapter_id: str) -> ChapterDetail:
     last = max(min(chapter.end_day or today, today), chapter.start_day)
     return ChapterDetail(
         chapter=chapter,
-        summary=summarise(entries),
+        summary=summarise(entries, preference_crud.get(db).overlap),
         children=children,
         today=today,
         parent=chapter_crud.get(db, chapter.parent_id) if chapter.parent_id else None,
@@ -145,6 +150,8 @@ def detail(db: Session, chapter_id: str) -> ChapterDetail:
 def _apply(db: Session, chapter: Chapter, item: ChapterInput) -> None:
     if item.end_day and item.end_day < item.start_day:
         raise Invalid("A chapter can't end before it starts.")
+    if item.rule_category:
+        category_crud.get(db, item.rule_category)
     if item.parent_id:
         parent = chapter_crud.get(db, item.parent_id)
         _check_inside(item.start_day, item.end_day, parent)

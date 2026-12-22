@@ -5,6 +5,7 @@ from datetime import date, datetime
 import pytest
 
 from lifelog.parsing.rules import RulesParser
+from lifelog.vocabulary import BUILT_IN, CategoryWords
 
 NOW = datetime(2026, 11, 9, 17, 0)
 
@@ -142,3 +143,78 @@ def test_a_range_of_days_is_a_chapter():
 )
 def test_odd_input_never_crashes(text):
     parse(text)
+
+
+@pytest.mark.parametrize(
+    "text, title, day",
+    [
+        ("todo change bike oil", "Change bike oil", None),
+        ("need to get painting framed on Sunday", "Get painting framed", "2026-11-15"),
+        ("to do: call the bank tomorrow", "Call the bank", "2026-11-10"),
+        ("remind me to renew passport on 20 Dec", "Renew passport", "2026-12-20"),
+        ("change bike oil", "Change bike oil", None),
+        ("get painting framed on saturday", "Get painting framed", "2026-11-14"),
+    ],
+)
+def test_todos(text, title, day):
+    draft = RulesParser().parse(text, now=NOW, day=NOW.date())
+    assert [(t.title, t.day and str(t.day)) for t in draft.tasks] == [(title, day)]
+    assert not draft.entries
+
+
+@pytest.mark.parametrize(
+    "text, title, start",
+    [
+        ("going out", "Going out", 1020),
+        ("I'm going out now", "Going out", 1020),
+        ("started work at 9", "Work", 540),
+        ("at the gym now", None, 1020),
+    ],
+)
+def test_things_in_progress(text, title, start):
+    (entry,) = RulesParser().parse(text, now=NOW, day=NOW.date()).entries
+    assert (entry.status, entry.start_min, entry.end_min) == ("ongoing", start, None)
+    assert title is None or entry.title == title
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "going out tomorrow",
+        "going to the lake 3 to 4",
+        "back workout 6 to 7",
+        "started a book yesterday",
+        "call with Sam",
+        "call mum at 6 pm yesterday",
+    ],
+)
+def test_not_in_progress(text):
+    draft = RulesParser().parse(text, now=NOW, day=NOW.date())
+    assert draft.entries and not draft.finished and all(e.status != "ongoing" for e in draft.entries)
+
+
+@pytest.mark.parametrize(
+    "text, titles",
+    [
+        ("I'm back", []),
+        ("back home now", []),
+        (
+            "ok I'm back from the market, bought shoes and had dinner with Sam at Old Mill",
+            ["Bought shoes", "Dinner"],
+        ),
+        ("got home. Watched a movie", ["Watched a movie"]),
+    ],
+)
+def test_coming_back(text, titles):
+    draft = RulesParser().parse(text, now=NOW, day=NOW.date())
+    assert draft.finished and [e.title for e in draft.entries] == titles
+
+
+def test_a_persons_own_category_wins():
+    known = [*BUILT_IN, CategoryWords("football", "Football", "futsal")]
+    parse = lambda text: RulesParser().parse(text, now=NOW, day=NOW.date(), known=known).entries[0].category  # noqa: E731
+    assert (parse("football with Sam"), parse("futsal"), parse("badminton")) == (
+        "football",
+        "football",
+        "exercise",
+    )

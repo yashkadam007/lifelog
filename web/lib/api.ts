@@ -1,6 +1,9 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+/** Fired when the server asks for the passcode. */
+export const lockedEvent = "lifelog:locked";
+
 export async function api<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
   let reply: Response;
   try {
@@ -15,6 +18,7 @@ export async function api<T>(path: string, method = "GET", body?: unknown, signa
   }
   if (reply.status === 204) return undefined as T;
   const data = await reply.json().catch(() => null);
+  if (reply.status === 401) window.dispatchEvent(new Event(lockedEvent));
   if (!reply.ok) throw new Error(data?.error ?? "That didn't work. Try again.");
   return data as T;
 }

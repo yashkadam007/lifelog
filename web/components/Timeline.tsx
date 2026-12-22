@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { announceChange, api } from "@/lib/api";
 import { lanes } from "@/lib/lanes";
-import { clock, clockRange, duration, entryName, hourLabel, km } from "@/lib/time";
+import { clock, clockRange, duration, entryName, entryWhen, hourLabel, km } from "@/lib/time";
 import type { DayView, Entry, Status } from "@/lib/types";
 import { useShell } from "./Shell";
 
@@ -15,9 +15,11 @@ interface Block { entry: Entry; start: number; end: number; shown: number }
 export function Timeline({ view }: { view: DayView }) {
   const { log, toast } = useShell();
   const [night, setNight] = useState(false);
+  const isToday = view.day === view.today;
   const block = (entry: Entry, offset: number): Block => {
     const start = Math.max((entry.start_min ?? 0) - offset, 0);
-    const end = Math.min((entry.end_min ?? (entry.start_min ?? 0) + 30) - offset, 1440);
+    const until = entry.end_min ?? (entry.status === "ongoing" && isToday ? Math.max(view.now_min, start) : (entry.start_min ?? 0) + 30);
+    const end = Math.min(until - offset, 1440);
     return { entry, start, end, shown: Math.max(end, start + (LEAST / HOUR) * 60) };
   };
   const blocks = [
@@ -30,7 +32,6 @@ export function Timeline({ view }: { view: DayView }) {
   const from = night || early ? 0 : 6;
   const top = (minutes: number) => ((minutes - from * 60) / 60) * HOUR;
   const hours = Array.from({ length: Math.floor((24 - from) / 2) + 1 }, (_, i) => from + i * 2);
-  const isToday = view.day === view.today;
 
   const setStatus = async (entry: Entry, status: Status) => {
     try {
@@ -56,8 +57,8 @@ export function Timeline({ view }: { view: DayView }) {
             const due = planned && (view.day < view.today || (isToday && start <= view.now_min));
             return <div key={entry.id} className={`block c-${entry.category} ${entry.status}`} style={{ top: top(start), height: height - 2, left: `${(lane / of) * 100}%`, width: `calc(${100 / of}% - ${lane < of - 1 ? 5 : 0}px)` }}>
               <Link href={`/entry/?id=${entry.id}`}>
-                <strong>{planned && height < 44 ? "Planned · " : ""}{entryName(entry)}{height < 34 && of === 1 ? ` · ${clockRange(entry.start_min!, entry.end_min)}` : ""}</strong>
-                {height >= 34 && <small>{planned ? "Planned · " : ""}{clockRange(entry.start_min!, entry.end_min)}{entry.distance_km ? ` · ${km(entry.distance_km)}` : ""}{(entry.end_min ?? 0) > 1440 ? (entry.day < view.day ? ", from yesterday" : ", into tomorrow") : ""}</small>}
+                <strong>{planned && height < 44 ? "Planned · " : ""}{entryName(entry)}{height < 34 && of === 1 ? ` · ${entryWhen(entry)}` : ""}</strong>
+                {height >= 34 && <small>{planned ? "Planned · " : ""}{entryWhen(entry)}{entry.distance_km ? ` · ${km(entry.distance_km)}` : ""}{(entry.end_min ?? 0) > 1440 ? (entry.day < view.day ? ", from yesterday" : ", into tomorrow") : ""}</small>}
                 {height >= 56 && entry.people.length > 0 && <small>with {entry.people.join(", ")}</small>}
               </Link>
               {planned && of === 1 && (due || end - start >= 60) && <div className="confirm">

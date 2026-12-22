@@ -17,8 +17,6 @@ class Settings(BaseSettings):
     # Comma-separated Host headers this app answers to, including the port.
     hosts: str = "localhost:8092"
     timezone: str = "Asia/Kolkata"
-    waking_start: int = 7 * 60
-    waking_end: int = 23 * 60
 
     claude_socket: Path | None = None
     fitlog_socket: Path | None = None

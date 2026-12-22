@@ -55,3 +55,21 @@ def split_by_key(spans: Iterable[Span]) -> dict[str, float]:
         for key in active:
             totals[key] += (high - low) / len(active)
     return dict(totals)
+
+
+def full_by_key(spans: Iterable[Span]) -> dict[str, float]:
+    """Minutes per key, with every activity keeping its whole time."""
+    groups: dict[str, list[Span]] = defaultdict(list)
+    for span in spans:
+        groups[span.key].append(span)
+    return {key: float(covered(group)) for key, group in groups.items()}
+
+
+def within_hours(spans: Iterable[Span], start: int, end: int) -> int:
+    """Minutes covered between two clock times, on whichever days the spans fall."""
+    total = 0
+    for span in merged(spans):
+        for day in range(span.start // DAY, span.end // DAY + 1):
+            if part := span.clipped(day * DAY + start, day * DAY + end):
+                total += part.end - part.start
+    return total

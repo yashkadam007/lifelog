@@ -8,8 +8,11 @@ from sqlalchemy.orm import Session
 from lifelog.config import get_settings
 from lifelog.crud import chapters as chapter_crud
 from lifelog.crud import entries as entry_crud
-from lifelog.db.models import Chapter, Entry
+from lifelog.crud import preferences as preference_crud
+from lifelog.crud import tasks as task_crud
+from lifelog.db.models import Chapter, Entry, Task
 from lifelog.errors import Invalid
+from lifelog.services import tasks
 from lifelog.services.summaries import Summary, spans, summarise
 from lifelog.timeline import DAY, Span, covered, gaps
 from lifelog.vocabulary import Status
@@ -22,6 +25,8 @@ class Day:
     now_min: int
     entries: list[Entry]
     carried: list[Entry]  # started yesterday and ran past midnight
+    ongoing: list[Entry]  # started on any day and still going; only today shows them
+    tasks: list[Task]
     chapters: list[Chapter]
     summary: Summary
     waking_minutes: int  # so far, if the day is today
@@ -37,12 +42,12 @@ class Range:
     today: date
     entries: list[Entry]
     chapters: list[Chapter]
+    tasks: list[Task]
     summary: Summary
 
 
 def day(db: Session, on: date | None) -> Day:
-    settings = get_settings()
-    now = settings.now()
+    now, preferences = get_settings().now(), preference_crud.get(db)
     on = on or now.date()
     nearby = entry_crud.between(db, on - timedelta(days=1), on)
     entries = [e for e in nearby if e.day == on]
@@ -50,12 +55,19 @@ def day(db: Session, on: date | None) -> Day:
     done = [e for e in [*carried, *entries] if e.status == Status.HAPPENED]
 
     now_min = now.hour * 60 + now.minute
-    until = settings.waking_end
+    until = preferences.waking_end
     if on >= now.date():
-        until = min(until, now_min) if on == now.date() else settings.waking_start
-    until = max(until, settings.waking_start)
+        until = min(until, now_min) if on == now.date() else preferences.waking_start
+    until = max(until, preferences.waking_start)
     logged = spans(done, on)
-    waking = [s for s in (x.clipped(settings.waking_start, until) for x in logged) if s]
+    # A plan, and whatever is still going on, fill their own slot.
+    filled = spans([e for e in entries if e.status == Status.PLANNED], on)
+    filled += [
+        Span(e.start_min, max(now_min, e.start_min))
+        for e in entries
+        if e.status == Status.ONGOING and e.start_min is not None and on == now.date()
+    ]
+    waking = [s for s in (x.clipped(preferences.waking_start, until) for x in logged) if s]
     return Day(
         day=on,
         today=now.date(),
@@ -63,20 +75,22 @@ def day(db: Session, on: date | None) -> Day:
         entries=entries,
         carried=carried,
         chapters=chapter_crud.touching(db, on, on),
-        summary=summarise(entries),
-        waking_minutes=until - settings.waking_start,
+        ongoing=entry_crud.ongoing(db) if on == now.date() else [],
+        tasks=tasks.due(db, on),
+        summary=summarise(entries, preferences.overlap),
+        waking_minutes=until - preferences.waking_start,
         logged_waking_minutes=covered(waking),
-        gaps=_gaps(logged, spans([e for e in entries if e.status == Status.PLANNED], on), until),
+        gaps=_gaps(logged, filled, until),
         on_this_day=entry_crud.on_this_day(db, on),
     )
 
 
-def _gaps(logged: list[Span], planned: list[Span], until: int) -> list[Span]:
-    """Empty stretches between logged things. A plan fills its own slot, and the day's edges aren't gaps."""
+def _gaps(logged: list[Span], filled: list[Span], until: int) -> list[Span]:
+    """Empty stretches between logged things. The day's edges aren't gaps."""
     if not logged:
         return []
     first, last = min(s.start for s in logged), max(s.end for s in logged)
-    return gaps([*logged, *planned], start=max(first, 0), end=min(last, until))
+    return gaps([*logged, *filled], start=max(first, 0), end=min(last, until))
 
 
 def between(db: Session, start: date, end: date) -> Range:
@@ -89,5 +103,6 @@ def between(db: Session, start: date, end: date) -> Range:
         today=get_settings().now().date(),
         entries=entries,
         chapters=chapter_crud.touching(db, start, end),
-        summary=summarise(entries),
+        tasks=task_crud.open_tasks(db, start=start, end=end),
+        summary=summarise(entries, preference_crud.get(db).overlap),
     )

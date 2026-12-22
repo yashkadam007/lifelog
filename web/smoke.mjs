@@ -22,7 +22,7 @@ const call = async (url, method = "GET", body) => {
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
 try {
   for (let i = 0; ; i++) { try { if ((await fetch(base + "/health")).ok) break; } catch { if (i > 60) throw new Error("server did not start"); } await new Promise((r) => setTimeout(r, 150)); }
-  const { today } = await call("/status");
+  const { today, now_min } = await call("/status");
   const day = (n) => new Date(Date.parse(today) + n * 864e5).toISOString().slice(0, 10), y = day(-1);
   await call("/entries", "POST", [
     { title: "Morning run", day: y, category: "exercise", activity: "run", start_min: 390, end_min: 465, distance_km: 12.4 },
@@ -43,6 +43,13 @@ try {
   const habit = await call("/chapters", "POST", { title: "Half marathon", type: "habit", start_day: day(-60), end_day: day(40), rule_category: "exercise", rule_word: "run", goal: "Finish in under two hours" });
   await call("/chapters", "POST", { title: "Wedding", type: "home", start_day: day(20), end_day: day(24) });
   await call("/chapters", "POST", { title: "Lake trip", type: "trip", start_day: day(-200), end_day: day(-195) });
+
+  await call("/tasks", "POST", [{ title: "Change bike oil", day: today }, { title: "Get painting framed" }, { title: "Renew passport", day: day(9) }, { title: "Return library books", day: day(-2) }]);
+  await call("/entries", "POST", [
+    { title: "Going out", day: today, category: "outings", status: "ongoing", start_min: Math.max(0, now_min - 40) },
+    { title: "Tea", day: day(-90), category: "food", place: "Hill Station, Upland", people: ["Kim"], foods: ["Ginger tea"], start_min: 600, end_min: 660 },
+    { title: "Walk", day: day(-100), place: "Hill Station, Upland", people: ["Kim", "Dev"] },
+  ]);
 
   const problems = [];
   const open = async (options) => {
@@ -86,6 +93,16 @@ try {
     await look("habit", `/chapter/?id=${habit.id}`, "Kilometres per week");
     await look("settings", "/settings/", "Export everything");
     const { entries } = await call(`/day?day=${y}`);
+    await look("today", "/", "Going out");
+    await look("todo", "/todo/", "Get painting framed");
+    await look("search", "/search/?q=runs%20over%206%20km", "Understood as");
+    await look("year", "/year/", "Where your logged time went");
+    await look("alltime", "/year/?year=all", "Kilometres run, by year");
+    await look("people", "/people/", "Haven’t seen in a while");
+    await look("person", "/person/?id=dev", "What you do together");
+    await look("atlas", "/atlas/", "Upland");
+    await look("place", `/place/?id=${(await call("/atlas")).places.find((c) => c.place.name === "Pune").place.id}`, "Inside Pune");
+    await look("more", "/more/", "Totals and where your time went");
     await look("entry", `/entry/?id=${entries.find((e) => e.title === "Lunch").id}`, "Around this");
   }
 
@@ -142,6 +159,91 @@ try {
   await page.getByLabel("What did you do?").fill("Goa 10–15 Mar with Dev");
   await page.getByRole("button", { name: "Create" }).click();
   await page.getByRole("heading", { name: "Goa" }).waitFor();
-  assert.deepEqual(problems, [], "browser errors");
+
+  // Starting now and finishing later, with the details inside.
+  const phone = page, say = async (label, text) => { await phone.getByRole("button", { name: /^What did you do\? “/ }).click(); await phone.getByLabel(label).fill(text); };
+  await phone.goto(`${base}/`);
+  await phone.getByRole("button", { name: "I’m back" }).click();
+  await phone.getByLabel("What happened?").fill("dinner with Asha at Old Mill");
+  await phone.getByLabel("Where").waitFor();
+  assert.ok(await phone.getByLabel("Ended").inputValue(), "now is suggested as the end");
+  assert.deepEqual(await phone.evaluate(faint), [], "finishing has text that is hard to read");
+  if (shots) await phone.screenshot({ path: path.join(shots, process.env.DARK ? "phone-dark-finish.png" : "phone-finish.png") });
+  await phone.getByRole("button", { name: "Save", exact: true }).click();
+  await phone.getByText(/^Saved: Going out/).waitFor();
+  let now = await call("/day");
+  assert.equal(now.ongoing.length, 0);
+  const outing = now.entries.find((e) => e.title === "Going out");
+  assert.equal((await call(`/entries/${outing.id}`)).inside[0].title, "Dinner");
+  await phone.getByRole("button", { name: "Undo" }).click();
+  await phone.getByRole("button", { name: "I’m back" }).waitFor();
+  now = await call("/day");
+  assert.deepEqual([now.ongoing[0].end_min, now.ongoing[0].people, now.entries.some((e) => e.title === "Dinner" && e.parent_id)], [null, [], false]);
+  await say("What did you do?", "I'm back, had soup with Dev");
+  await phone.getByText("This isn’t about “Going out”").waitFor();
+  await phone.getByRole("button", { name: "I don’t remember" }).click();
+  await phone.getByRole("button", { name: "Save", exact: true }).click();
+  await phone.getByText(/^Saved: Going out/).waitFor();
+  assert.equal((await call("/day")).entries.find((e) => e.id === outing.id).end_min, null);
+
+  // A chore becomes a to-do, gets a day later, and is logged when it is done.
+  await phone.goto(`${base}/`);
+  await say("What did you do?", "fix the kitchen tap");
+  await phone.getByLabel("To do", { exact: true }).waitFor();
+  await phone.getByRole("button", { name: "Save", exact: true }).click();
+  await phone.getByText(/^Saved: to do: Fix the kitchen tap/).waitFor();
+  await phone.goto(`${base}/todo/`);
+  await phone.getByLabel("New to-do").fill("buy stamps tomorrow");
+  await phone.getByRole("button", { name: "Add", exact: true }).click();
+  await phone.getByText("Buy stamps").waitFor();
+  assert.equal((await call("/tasks")).open.find((t) => t.title === "Buy stamps").day, day(1));
+  await phone.getByRole("button", { name: /^Fix the kitchen tap/ }).click();
+  assert.deepEqual(await phone.evaluate(faint), [], "an open to-do has text that is hard to read");
+  if (shots) await phone.screenshot({ path: path.join(shots, process.env.DARK ? "phone-dark-schedule.png" : "phone-schedule.png") });
+  await phone.locator(".task-edit").getByRole("button", { name: "Sunday" }).click();
+  await phone.getByText(/^Fix the kitchen tap: /).waitFor();
+  const sunday = (await call("/tasks")).open.find((t) => t.title === "Fix the kitchen tap").day;
+  assert.equal(new Date(sunday).getUTCDay(), 0);
+  await phone.goto(`${base}/?day=${sunday}`);
+  await phone.getByText("Fix the kitchen tap").waitFor();
+  await phone.goto(`${base}/`);
+  await phone.getByLabel("Add from your list").selectOption({ label: "Get painting framed" });
+  await phone.getByRole("checkbox", { name: "Done: Get painting framed" }).click();
+  await phone.getByText(/^Done: Get painting framed/).waitFor();
+  assert.ok((await call("/day")).entries.some((e) => e.title === "Get painting framed"));
+
+  // A reading can be sorted the other way by hand.
+  await say("What did you do?", "clean the bike");
+  await phone.getByRole("button", { name: "I already did this" }).click();
+  await phone.getByLabel("Category").selectOption({ label: "Exercise" });
+  await phone.getByRole("button", { name: "Save", exact: true }).click();
+  await phone.getByText(/^Saved: Clean the bike/).waitFor();
+
+  await phone.goto(`${base}/search/`);
+  await phone.getByLabel("Search your life").fill("lunch with asha last year");
+  await phone.getByRole("button", { name: /^Remove When/ }).waitFor();
+  await phone.getByRole("button", { name: /^Remove With/ }).click();
+  await phone.getByRole("button", { name: /^Remove When/ }).click();
+  await phone.locator("main").getByText("Lunch · Corner Cafe").waitFor();
+
+  await phone.goto(`${base}/settings/`);
+  await phone.getByRole("button", { name: "+ Add category" }).click();
+  await phone.getByLabel("Name", { exact: true }).fill("Photography"); await phone.getByLabel("Words").fill("camera");
+  await phone.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await phone.getByRole("button", { name: "Edit Photography" }).waitFor();
+  await phone.getByRole("button", { name: "Turn on" }).click();
+  await phone.getByLabel("New passcode").fill("2468"); await phone.getByLabel("New one again").fill("2468");
+  await phone.getByRole("dialog").getByRole("button", { name: "Turn on" }).click();
+  await phone.getByRole("button", { name: "Lock now" }).click();
+  await phone.getByLabel("Passcode", { exact: true }).fill("1111"); await phone.getByRole("button", { name: "Unlock" }).click();
+  await phone.getByText("That's not the passcode.").waitFor();
+  assert.equal(await phone.getByRole("heading", { name: "Settings" }).isVisible(), false);
+  if (shots) await phone.screenshot({ path: path.join(shots, process.env.DARK ? "phone-dark-lock.png" : "phone-lock.png") });
+  await phone.getByLabel("Passcode", { exact: true }).fill("2468"); await phone.getByRole("button", { name: "Unlock" }).click();
+  await phone.getByRole("heading", { name: "Settings" }).waitFor();
+  assert.ok((await fetch(`${base}/api/day`)).status === 401, "another device has to unlock too");
+  // The refusals above are expected, and Chrome logs each one.
+  const unexpected = problems.filter((p) => !/status of (401|422)/.test(p));
+  assert.deepEqual(unexpected, [], "browser errors");
   console.log("smoke: all good");
 } finally { await browser.close(); server.kill(); }

@@ -1,12 +1,13 @@
-export type Category = "exercise" | "food" | "travel" | "outings" | "learning" | "other";
-export type Status = "planned" | "happened" | "skipped";
+/** A key from the person's own list; Shell knows its name and colour. */
+export type Category = string;
+export type Status = "planned" | "ongoing" | "happened" | "skipped";
 export type PartOfDay = "morning" | "afternoon" | "evening";
 export type ChapterType = "trip" | "home" | "project" | "habit";
 
 export interface Place { id: string; name: string; path: string[] }
 
 export interface Entry {
-  id: string; title: string; category: Category; activity: string | null; status: Status;
+  id: string; parent_id: string | null; title: string; category: Category; activity: string | null; status: Status;
   day: string; start_min: number | null; end_min: number | null; minutes: number | null;
   part_of_day: PartOfDay | null; distance_km: number | null; place: Place | null;
   people: string[]; foods: string[]; note: string; fields: Record<string, string>; source: string;
@@ -26,19 +27,19 @@ export interface Chapter {
 
 export interface Summary {
   entries: number; logged_minutes: number; run_km: number;
-  people: [string, number][]; category_minutes: Partial<Record<Category, number>>;
+  people: [string, number][]; category_minutes: Record<Category, number>;
 }
 
 export interface DayView {
-  day: string; today: string; now_min: number; entries: Entry[]; carried: Entry[]; chapters: Chapter[];
+  day: string; today: string; now_min: number; entries: Entry[]; carried: Entry[]; chapters: Chapter[]; ongoing: Entry[]; tasks: Task[];
   summary: Summary; waking_minutes: number; logged_waking_minutes: number;
   gaps: { start: number; end: number }[]; on_this_day: Entry[];
 }
 
-export interface RangeView { start: string; end: string; today: string; entries: Entry[]; chapters: Chapter[]; summary: Summary }
+export interface RangeView { start: string; end: string; today: string; entries: Entry[]; chapters: Chapter[]; tasks: Task[]; summary: Summary }
 
 export interface EntryDetail {
-  entry: Entry; chapters: Chapter[]; before: Entry | null; after: Entry | null; overlaps: Entry[];
+  entry: Entry; parent: Entry | null; inside: Entry[]; chapters: Chapter[]; before: Entry | null; after: Entry | null; overlaps: Entry[];
   visit_count: number; first_visit: string | null;
 }
 
@@ -53,18 +54,44 @@ export interface DraftChapter {
   stops: { title: string; start_day: string; end_day: string }[]; guessed: string[];
 }
 export interface Suggestion {
-  draft: { entries: DraftEntry[]; chapter: DraftChapter | null };
-  inside: string[][]; visits: number[]; already_logged: number;
+  draft: { entries: DraftEntry[]; chapter: DraftChapter | null; tasks: { title: string; day: string | null }[]; finished: boolean };
+  inside: string[][]; visits: number[]; finishing: Entry | null; already_logged: number;
 }
 
 export interface AppStatus {
-  today: string; timezone: string; claude: boolean; fitlog_url: string; last_backup: string | null;
-  fitlog: { connected: boolean; succeeded_at: string | null; failed_at: string | null; error: string | null; seen: number };
-  people: string[]; places: string[];
+  today: string; now_min: number; timezone: string; claude: boolean; fitlog_url: string; last_backup: string | null;
+  fitlog: { connected: boolean; paused: boolean; succeeded_at: string | null; failed_at: string | null; error: string | null; seen: number };
+  people: string[]; places: string[]; categories: CategoryInfo[]; preferences: { waking_start: number; waking_end: number; overlap: Overlap }; locked: boolean;
 }
 
-export const CATEGORIES: Record<Category, string> = {
-  exercise: "Exercise", food: "Food & drink", travel: "Travel & transit",
-  outings: "Outings & culture", learning: "Learning", other: "Everything else",
-};
 export const CHAPTER_TYPES: Record<ChapterType, string> = { trip: "Trip", home: "Home visit", project: "Project", habit: "Habit" };
+
+export interface CategoryInfo { key: string; name: string; colour: string; words: string }
+export type Overlap = "split" | "both";
+export interface Task { id: string; title: string; note: string; day: string | null; done_day: string | null; entry_id: string | null }
+export interface TaskList { today: string; open: Task[]; done: Task[] }
+
+export interface SearchResults {
+  query: {
+    words: string[]; category: string | null; activity: string | null; people: string[]; place: string | null; start: string | null; end: string | null;
+    least_km: number | null; most_km: number | null; least_minutes: number | null; most_minutes: number | null; wants_latest: boolean;
+  };
+  entries: Entry[]; summary: Summary; chapters: Chapter[]; first_day: string | null; last_day: string | null;
+}
+
+export interface YearView {
+  year: number | null; years: number[]; start: string; end: string; summary: Summary; overlap: Overlap; chapters: Chapter[];
+  periods: { label: string; entries: number; minutes: number; run_km: number }[];
+  runs: number; days_away: number; new_places: number; waking_share: number; people: { name: string; times: number; minutes: number }[];
+}
+
+export interface Person { id: string; name: string; relation: string; note: string }
+export interface PersonCard { person: Person; times: number; minutes: number; last: Entry | null; often: string[] }
+export interface PersonDetail extends PersonCard {
+  today: string; first_day: string | null; months: [string, number][]; together: [string, number][]; also: [string, number][]; places: [string, number][]; entries: Entry[];
+}
+
+export interface AtlasPlace extends Place { parent_id: string | null }
+export interface PlaceCard { place: AtlasPlace; visits: number; days: number; minutes: number; run_km: number; first_day: string | null; last_day: string | null }
+export interface Atlas { today: string; places: PlaceCard[]; foods: { name: string; times: number; last: Entry }[] }
+export interface PlaceDetail extends PlaceCard { today: string; around: AtlasPlace[]; children: PlaceCard[]; entries: Entry[]; foods: [string, number][]; people: [string, number][] }

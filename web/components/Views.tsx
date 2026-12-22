@@ -1,5 +1,8 @@
+"use client";
 import Link from "next/link";
-import { addMonths, mondayOf, addDays } from "@/lib/time";
+import { Fragment, useState } from "react";
+import { addDays, addMonths, duration, entryName, km, mondayOf, shortDay } from "@/lib/time";
+import type { Entry } from "@/lib/types";
 import { Icon } from "./Icon";
 
 export function ViewTabs({ here, day }: { here: "day" | "week" | "month"; day: string }) {
@@ -13,6 +16,27 @@ export function Stepper({ unit, day }: { unit: "day" | "week" | "month"; day: st
     <Link href={step(-1)} aria-label={`Previous ${unit}`}><Icon name="back" /></Link>
     <Link href={step(1)} aria-label={`Next ${unit}`}><Icon name="forward" /></Link>
   </div>;
+}
+
+export function PersonChip({ name, count }: { name: string; count?: number }) {
+  return <Link className="person" href={`/person/?id=${encodeURIComponent(name)}`}><i>{[...name][0]}</i>{name}{count !== undefined && <small>{count}</small>}</Link>;
+}
+
+/** Labelled bars, longest first. */
+export function Shares({ rows, show }: { rows: { key: string; name: string; value: number; href?: string }[]; show: (value: number) => string }) {
+  const most = Math.max(1, ...rows.map((r) => r.value));
+  return <>{rows.map((r) => <div className="share" key={r.key}>{r.href ? <Link href={r.href}>{r.name}</Link> : <span>{r.name}</span>}<b>{show(r.value)}</b><div className={`bar c-${r.key}`}><i style={{ width: `${(r.value / most) * 100}%` }} /></div></div>)}</>;
+}
+
+/** Entries as rows, newest first, under a heading for each year. */
+export function EntryList({ entries, few = 30 }: { entries: Entry[]; few?: number }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? entries : entries.slice(0, few);
+  return <div className="panel list entries">{shown.map((e, i) => <Fragment key={e.id}>
+    {(i === 0 || shown[i - 1].day.slice(0, 4) !== e.day.slice(0, 4)) && <h2 className="eyebrow">{e.day.slice(0, 4)}</h2>}
+    <Link href={`/entry/?id=${e.id}`}><small>{shortDay(e.day)}</small><div><strong><i className={`dot c-${e.category}`} />{entryName(e)}</strong><small>{[e.people.length && `with ${e.people.join(", ")}`, e.foods.join(", ")].filter(Boolean).join(" · ")}</small></div><span>{e.distance_km ? km(e.distance_km) : e.minutes ? duration(e.minutes) : ""}</span></Link>
+  </Fragment>)}
+  {entries.length > few && <button className="link" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${entries.length - few} more`}</button>}</div>;
 }
 
 export function Problem({ text }: { text?: string }) {

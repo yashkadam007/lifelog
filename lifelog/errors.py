@@ -5,6 +5,10 @@ class LifelogError(Exception):
     status = 400
 
 
+class Locked(LifelogError):
+    status = 401
+
+
 class NotFound(LifelogError):
     status = 404
 

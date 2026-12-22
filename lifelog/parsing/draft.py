@@ -5,12 +5,12 @@ from typing import Protocol
 
 from pydantic import BaseModel, Field
 
-from lifelog.vocabulary import Category, ChapterType, PartOfDay, Status
+from lifelog.vocabulary import CategoryWords, ChapterType, PartOfDay, Status
 
 
 class DraftEntry(BaseModel):
     title: str = Field(min_length=1, max_length=160)
-    category: Category = Category.OTHER
+    category: str = "other"
     activity: str | None = Field(default=None, max_length=40)
     status: Status = Status.HAPPENED
     day: date
@@ -24,6 +24,11 @@ class DraftEntry(BaseModel):
     foods: list[str] = Field(default_factory=list, max_length=30)
     # Names of the fields above that were inferred, not said.
     guessed: list[str] = Field(default_factory=list)
+
+
+class DraftTask(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    day: date | None = None
 
 
 class DraftStop(BaseModel):
@@ -44,10 +49,13 @@ class DraftChapter(BaseModel):
 
 class Draft(BaseModel):
     entries: list[DraftEntry] = Field(default_factory=list)
+    tasks: list[DraftTask] = Field(default_factory=list)
     chapter: DraftChapter | None = None
+    # "I'm back": something started earlier is over, and the entries are what happened during it.
+    finished: bool = False
 
 
 class Parser(Protocol):
     """Turns typed words into a draft, or raises Unavailable. Never invents a time silently."""
 
-    def parse(self, text: str, *, now, day: date) -> Draft: ...
+    def parse(self, text: str, *, now, day: date, known: list[CategoryWords]) -> Draft: ...

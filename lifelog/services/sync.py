@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from lifelog.config import get_settings
 from lifelog.crud import entries as entry_crud
+from lifelog.crud import preferences as preference_crud
 from lifelog.crud import sync_states as sync_crud
 from lifelog.db.models import Entry, utcnow
 from lifelog.errors import LifelogError, Unavailable
@@ -19,6 +20,14 @@ def fitlog_source() -> FitlogSource:
     if settings.fitlog_socket is None:
         raise Unavailable("Fitlog isn't connected on this server.")
     return FitlogSource(settings.fitlog_socket, host=settings.fitlog_host)
+
+
+def paused(db: Session) -> bool:
+    return preference_crud.get(db).sync_paused
+
+
+def resume(db: Session) -> None:
+    preference_crud.get(db).sync_paused = False
 
 
 def record_failure(db: Session, error: LifelogError) -> None:

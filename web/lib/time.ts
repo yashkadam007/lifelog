@@ -29,6 +29,20 @@ export function dayName(day: string, today: string) {
   return away === 0 ? "Today" : away === -1 ? "Yesterday" : away === 1 ? "Tomorrow" : show(day, { weekday: "long" });
 }
 
+/** The next Saturday, say, counting today. 0 is Monday. */
+export const comingWeekday = (today: string, index: number) => addDays(today, (index - weekdayIndex(today) + 7) % 7);
+export const weekdayName = (day: string) => show(day, { weekday: "long" });
+/** "Mar" for "2026-03". A plain year stays as it is. */
+export const periodName = (label: string) => label.length === 7 ? show(`${label}-01`, { month: "short" }) : label;
+
+export function awayText(day: string, today: string) {
+  const away = daysBetween(day, today);
+  if (away <= 1) return away === 0 ? "today" : away === 1 ? "yesterday" : `in ${-away} days`;
+  if (away < 14) return `${away} days ago`;
+  if (away < 60) return `${Math.floor(away / 7)} weeks ago`;
+  return away < 730 ? `${Math.floor(away / 30.44)} months ago` : `${Math.floor(away / 365.25)} years ago`;
+}
+
 export function dateRange(start: string, end: string | null) {
   if (!end) return `${dayMonthYear(start)} – now`;
   if (start === end) return dayMonthYear(start);
@@ -61,7 +75,8 @@ export const km = (value: number) => `${Math.round(value * 10) / 10} km`;
 export const toInput = (minutes: number | null) => minutes === null ? "" : `${String(Math.floor(minutes / 60) % 24).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 export const fromInput = (text: string) => /^\d{2}:\d{2}/.test(text) ? Number(text.slice(0, 2)) * 60 + Number(text.slice(3, 5)) : null;
 
-export function entryWhen(entry: Pick<Entry, "start_min" | "end_min" | "minutes" | "part_of_day">) {
+export function entryWhen(entry: Pick<Entry, "start_min" | "end_min" | "minutes" | "part_of_day"> & { status?: string }) {
+  if (entry.status === "ongoing" && entry.start_min !== null) return `since ${clock(entry.start_min)}`;
   if (entry.start_min !== null) return clockRange(entry.start_min, entry.end_min);
   const part = entry.part_of_day && entry.part_of_day[0].toUpperCase() + entry.part_of_day.slice(1);
   return [part ?? "Any time", entry.minutes && duration(entry.minutes)].filter(Boolean).join(" · ");

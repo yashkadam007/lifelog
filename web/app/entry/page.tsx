@@ -4,11 +4,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Dialog } from "@/components/Dialog";
 import { EntryFields } from "@/components/EntryFields";
+import { finishLabel } from "@/components/Ongoing";
 import { useShell } from "@/components/Shell";
-import { Problem } from "@/components/Views";
+import { PersonChip, Problem } from "@/components/Views";
 import { announceChange, api, useApi } from "@/lib/api";
 import { dateRange, duration, entryName, entryWhen, km, shortDay } from "@/lib/time";
-import { CATEGORIES, type AppStatus, type ChapterCard, type Entry, type EntryDetail, type EntryValues } from "@/lib/types";
+import { type AppStatus, type ChapterCard, type Entry, type EntryDetail, type EntryValues } from "@/lib/types";
 
 const ANNOTATIONS: (keyof EntryValues)[] = ["place", "people", "foods", "note"];
 
@@ -48,7 +49,7 @@ function PlaceInChapters({ entry, inside }: { entry: Entry; inside: string[] }) 
 export default function EntryPage() {
   const id = useSearchParams().get("id");
   const router = useRouter();
-  const { toast, log } = useShell();
+  const { toast, log, kind } = useShell();
   const [editing, setEditing] = useState(false);
   const { data, error } = useApi<EntryDetail>(id ? `/entries/${encodeURIComponent(id)}` : null);
   const { data: status } = useApi<AppStatus>("/status");
@@ -66,25 +67,28 @@ export default function EntryPage() {
   return <>
     <p className="crumbs">{data.chapters[0] && <><Link href={`/chapter/?id=${data.chapters[0].id}`}>{data.chapters[0].title}</Link> › </>}<Link href={`/?day=${entry.day}`}>{shortDay(entry.day)}</Link></p>
     <header className="head"><div>
-      <div className="row"><span className={`pill c-${entry.category}`}>{CATEGORIES[entry.category]}</span>{entry.status !== "happened" && <span className="pill c-other">{entry.status === "planned" ? "Planned" : "Skipped"}</span>}</div>
+      <div className="row"><span className={`pill c-${entry.category}`}>{kind(entry.category)}</span>{entry.status !== "happened" && <span className="pill tone-grey">{{ planned: "Planned", ongoing: "In progress", skipped: "Skipped" }[entry.status]}</span>}</div>
       <h1>{entryName(entry).replace(" · ", " at ")}</h1>
       <span>{[shortDay(entry.day), entryWhen(entry), entry.start_min !== null && entry.minutes && duration(entry.minutes), entry.distance_km && km(entry.distance_km)].filter(Boolean).join(" · ")}</span></div>
       <div className="head-tools">
         {entry.status === "planned" && <button className="primary" onClick={() => act(() => api(`/entries/${entry.id}`, "PATCH", { status: "happened" }))}>It happened</button>}
+        {entry.status === "ongoing" && <button className="primary" onClick={() => log({ finish: entry })}>{finishLabel(entry)}</button>}
         <button className="button" onClick={() => setEditing(true)}>Edit</button><button className="button" onClick={again}>Log again</button><button className="button danger" onClick={remove}>Delete</button>
       </div></header>
     <div className="columns">
       <div className="stack">
-        {entry.place && <section className="panel split"><div><strong>{entry.place.name}</strong><small>{entry.place.path.slice(1).join(", ")}</small></div>{data.visit_count > 0 && <span className="hint">{data.visit_count} {data.visit_count === 1 ? "visit" : "visits"}{data.first_visit && data.visit_count > 1 ? ` since ${data.first_visit.slice(0, 4)}` : ""}</span>}</section>}
-        <section className="panel"><h2>With</h2>{entry.people.length ? <div className="row">{entry.people.map((p) => <span className="person" key={p}><i>{p[0]}</i>{p}</span>)}</div> : <button className="link" onClick={() => setEditing(true)}>+ Add people</button>}</section>
-        {entry.foods.length > 0 && <section className="panel"><h2>What you ate</h2><div className="row">{entry.foods.map((f) => <span className="tag c-food" key={f}>{f}</span>)}</div></section>}
+        {entry.place && <section className="panel split"><div><Link href={`/place/?id=${entry.place.id}`}><strong>{entry.place.name}</strong></Link><small>{entry.place.path.slice(1).join(", ")}</small></div>{data.visit_count > 0 && <span className="hint">{data.visit_count} {data.visit_count === 1 ? "visit" : "visits"}{data.first_visit && data.visit_count > 1 ? ` since ${data.first_visit.slice(0, 4)}` : ""}</span>}</section>}
+        {data.inside.length > 0 && <section className="panel"><h2>What happened</h2>{data.inside.map((e) => <Link className="line" key={e.id} href={`/entry/?id=${e.id}`}><span className={`tag c-${e.category}`}>{entryName(e)}</span><small>{[e.start_min !== null && entryWhen(e), e.people.length && `with ${e.people.join(", ")}`].filter(Boolean).join(" · ")}</small></Link>)}</section>}
+        <section className="panel"><h2>With</h2>{entry.people.length ? <div className="row">{entry.people.map((p) => <PersonChip key={p} name={p} />)}</div> : <button className="link" onClick={() => setEditing(true)}>+ Add people</button>}</section>
+        {entry.foods.length > 0 && <section className="panel"><h2>What you ate</h2><div className="row">{entry.foods.map((f) => <span className="tag tone-orange" key={f}>{f}</span>)}</div></section>}
         <section className="panel"><h2>Note</h2>{entry.note ? <p className="prose">{entry.note}</p> : <button className="link" onClick={() => setEditing(true)}>+ Add a note</button>}</section>
       </div>
       <aside>
         <section className="panel"><h2>Part of</h2>
+          {data.parent && <div className="line"><Link href={`/entry/?id=${data.parent.id}`}><strong>{entryName(data.parent)}</strong><small>{entryWhen(data.parent)}</small></Link><i /></div>}
           {data.chapters.map((c) => <div className="line" key={c.id}><Link href={`/chapter/?id=${c.id}`}><strong>{c.title}</strong><small>{dateRange(c.start_day, c.end_day)}</small></Link>
             <button className="link" onClick={() => act(() => api(`/chapters/${c.id}/entries/${entry.id}`, "PUT", { included: false }))}>Remove</button></div>)}
-          {!data.chapters.length && <p className="hint">Not in a chapter.</p>}
+          {!data.chapters.length && !data.parent && <p className="hint">Not in a chapter.</p>}
           <PlaceInChapters entry={entry} inside={data.chapters.map((c) => c.id)} /></section>
         {(data.before || data.after || data.overlaps.length > 0) && <section className="panel"><h2>Around this</h2>
           {([["Before", data.before], ...data.overlaps.map((o) => ["At the same time", o]), ["After", data.after]] as [string, Entry | null][]).map(([label, e]) => e && <Link className="line" key={label + e.id} href={`/entry/?id=${e.id}`}><small>{label}</small><span>{entryName(e)}</span></Link>)}</section>}

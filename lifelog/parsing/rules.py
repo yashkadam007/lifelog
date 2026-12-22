@@ -8,8 +8,8 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-from lifelog.parsing.draft import Draft, DraftChapter, DraftEntry, DraftStop
-from lifelog.vocabulary import Category, PartOfDay, Status
+from lifelog.parsing.draft import Draft, DraftChapter, DraftEntry, DraftStop, DraftTask
+from lifelog.vocabulary import BUILT_IN, MEALS, Category, CategoryWords, PartOfDay, Status
 
 CUT = " ¦ "
 MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
@@ -19,17 +19,9 @@ DAY_NUMBER = r"(\d{1,2})(?:st|nd|rd|th)?"
 CLOCK = r"(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?"
 NOT_A_CLOCK = r"(?![\d:.]*\d|\s*(?:km|k\b|mi\b|miles|m\b|min|h\b|hr|hour|pages?|people|reps|sets|times|%|kg))"
 ARROW = r"(?:->|→)"
-MEALS = {"breakfast", "lunch", "dinner", "brunch", "coffee", "tea", "snack", "snacks", "drinks", "supper"}
+MEAL_WORDS = set(MEALS.split())
 NOT_NAMES = {"the", "a", "an", "my", "me", "some", "everyone", "friends", "family"}
 
-KEYWORDS = {
-    Category.EXERCISE: "run ran running jog jogged gym workout hike hiked hiking swim swam yoga cycling cycled ride "
-    "football badminton tennis cricket climbing walk walked marathon tempo",
-    Category.FOOD: " ".join(MEALS) + " ate restaurant cafe",
-    Category.TRAVEL: "flight flew drive drove train bus cab taxi travelled traveled commute airport",
-    Category.OUTINGS: "movie movies film temple museum shopping concert show party puja safari beach park play gallery",
-    Category.LEARNING: "read reading book course class lecture study studied japanese lesson audiobook practice",
-}
 ACTIVITIES = {
     "run": "run ran running jog jogged marathon",
     "gym": "gym workout",
@@ -39,6 +31,20 @@ ACTIVITIES = {
     "walk": "walk walked",
 }
 MORNING_WORDS = {"morning", "breakfast", "sunrise", "dawn"}
+SPEAKER = r"(?:i'?m|i am|we'?re|we are|i|just|now|ok|okay|finally)"
+TO_DO = r"^(?:to-?\s?do|remind me to|remember to|don'?t forget to|(?:i\s+)?(?:need to|have to|must|should|gotta|got to))\b[\s:,-]*"
+# "Change bike oil" is an errand. "Call with Sam" and "book club" aren't.
+ERRAND = (
+    r"^(?:change|get|buy|call(?! (?:with|for|from)\b)|fix|book(?! club)|renew|pay|order|send|return|schedule|cancel|submit|email|"
+    r"replace|repair|wash|collect|pick up|drop off|find|clean)\s+\w"
+)
+# "Back workout" is an entry, so a bare "back" has to stand alone.
+FINISHED = (
+    rf"^(?:(?:{SPEAKER}|got|reached|came)[\s,]+)+(?:back|home|done)\b(?:\s+(?:home|now)\b)*(?:\s+(?:from|with)\b[^,.;]*)?"
+    r"|^back\b(?:\s+(?:home|now)\b)*(?:\s+from\b[^,.;]*)?(?=\s*(?:$|[,.;]))"
+)
+STARTED = rf"^(?:{SPEAKER}\s+)*(?:going|heading|stepping|off to|leaving|starting|started|boarding)\b|\bnow$"
+DID = r"(?:had|ate|met|saw|watched|went|bought|did|played|visited|walked|drove|picked|got)"
 LATE_WORDS = {
     "evening",
     "night",
@@ -69,24 +75,66 @@ class _Text:
 
 
 class RulesParser:
-    def parse(self, text: str, *, now: datetime, day: date) -> Draft:
-        text = " ".join(text.replace("–", "-").replace("—", "-").split())
+    def parse(self, text: str, *, now: datetime, day: date, known: list[CategoryWords] = BUILT_IN) -> Draft:
+        text = " ".join(text.replace("–", "-").replace("—", "-").replace("’", "'").split())
+        if cue := re.match(TO_DO, text, re.IGNORECASE):
+            task = _task(text[cue.end() :], now.date())
+            return Draft(tasks=[task] if task else [])
+        if cue := re.match(FINISHED, text, re.IGNORECASE):
+            rest = re.sub(r"^(?:[\s,.;]|and\b)+", "", text[cue.end() :], flags=re.I)
+            rest = re.sub(rf"(?:,\s*(?:and\s+)?|\s+and\s+)(?={DID}\b)", " then ", rest, flags=re.I)
+            return Draft(entries=_entries(rest, now, day, known), finished=True)
+        if re.match(ERRAND, text, re.IGNORECASE) and _still_to_do(text, now):
+            return Draft(tasks=[task] if (task := _task(text, now.date())) else [])
         if chapter := _chapter(text, now.date()):
             return Draft(chapter=chapter)
-        parts = re.split(
-            r"\s*(?:,\s*)?\b(?:and then|then|followed by|after that)\b\s*|\s*;\s*", text, flags=re.I
-        )
-        entries: list[DraftEntry] = []
-        for part in parts:
-            if not re.search(r"\w", part):
-                continue
-            entry, said_day = _entry(part, now, day)
-            if entries and not said_day:
-                # "ran on Tuesday, then coffee" means coffee on Tuesday too.
-                entry, _ = _entry(part, now, entries[-1].day)
-                entry.guessed = sorted({*entry.guessed, "day"})
-            entries.append(entry)
-        return Draft(entries=entries)
+        return Draft(entries=_entries(text, now, day, known))
+
+
+def guess_category(words: str, known: list[CategoryWords]) -> str:
+    """The category of the first word any category claims. One a person added beats a built-in one."""
+    lookup = {
+        word: c.key
+        for c in known
+        if c.key != Category.OTHER
+        for word in re.findall(r"[^\W\d_]+", f"{c.name} {c.words}".lower())
+    }
+    return next((lookup[w] for w in re.findall(r"[^\W\d_]+", words.lower()) if w in lookup), Category.OTHER)
+
+
+def _entries(text: str, now: datetime, day: date, known: list[CategoryWords]) -> list[DraftEntry]:
+    parts = re.split(r"\s*(?:,\s*)?\b(?:and then|then|followed by|after that)\b\s*|\s*;\s*", text, flags=re.I)
+    entries: list[DraftEntry] = []
+    for part in parts:
+        if not re.search(r"\w", part):
+            continue
+        entry, said_day = _entry(part, now, day, known)
+        if entries and not said_day:
+            # "ran on Tuesday, then coffee" means coffee on Tuesday too.
+            entry, _ = _entry(part, now, entries[-1].day, known)
+            entry.guessed = sorted({*entry.guessed, "day"})
+        entries.append(entry)
+    return entries
+
+
+def _still_to_do(words: str, now: datetime) -> bool:
+    """No clock time, and no day that has passed. A bare weekday counts as the next one."""
+    text = _Text(words, set(re.findall(r"[a-z]+", words.lower())))
+    if re.search(r"\b(?:yesterday|ago|last|this morning)\b", words, re.I):
+        return False
+    return _times(text, now.date(), now)[0] is None
+
+
+def _task(words: str, today: date) -> DraftTask | None:
+    """Something still to do, so "on Sunday" is the Sunday coming up."""
+    text = _Text(words, set(re.findall(r"[a-z]+", words.lower())))
+    day, said = _day(text, today, today)
+    if said and day < today:
+        day += timedelta(days=7)
+    title = _tidy(re.sub(r"\s*¦\s*", " ", text.rest))
+    return (
+        DraftTask(title=_capital(title)[:160], day=day if said and day >= today else None) if title else None
+    )
 
 
 def _nearest(day_number: int, month: int, year: int | None, today: date) -> date | None:
@@ -164,10 +212,13 @@ def _split_evenly(names: list[str], start: date, end: date) -> list[DraftStop]:
     return [DraftStop(title=n, start_day=edges[i], end_day=edges[i + 1]) for i, n in enumerate(names)]
 
 
-def _entry(part: str, now: datetime, default_day: date) -> tuple[DraftEntry, bool]:
+def _entry(
+    part: str, now: datetime, default_day: date, known: list[CategoryWords]
+) -> tuple[DraftEntry, bool]:
     text = _Text(part, set(re.findall(r"[a-z]+", part.lower())))
     day, said_day = _day(text, now.date(), default_day)
-    category = _category(text)
+    category = guess_category(text.rest, known)
+    text.guessed.add("category")
     activity = next((a for a, words in ACTIVITIES.items() if text.words & set(words.split())), None)
     distance = _distance(text)
     duration = _duration(text)
@@ -187,13 +238,23 @@ def _entry(part: str, now: datetime, default_day: date) -> tuple[DraftEntry, boo
         end, duration = start + duration, None
     elif start is not None and end is not None:
         duration = None
-    planned = day > now.date() or (
-        day == now.date() and start is not None and start > now.hour * 60 + now.minute
-    )
+    clock = now.hour * 60 + now.minute
+    status = Status.HAPPENED
+    if day > now.date() or (day == now.date() and start is not None and start > clock):
+        status = Status.PLANNED
+    elif (
+        day == now.date() and end is None and not duration and not distance and re.search(STARTED, part, re.I)
+    ):
+        status, part_of_day = Status.ONGOING, None
+        if start is None:
+            start = clock
+            text.guessed.add("time")
+        title = re.sub(rf"^(?:{SPEAKER}\s+)+|^(?:starting|started)\s+|\s*\bnow$", "", title, flags=re.I)
+        title = _capital(re.sub(r"^(?:starting|started)\s+", "", title, flags=re.I)) or "Something"
     entry = DraftEntry(
         title=title[:160], category=category, activity=activity, day=day, start_min=start, end_min=end,
         duration_min=duration, part_of_day=part_of_day, distance_km=distance, place=place, people=people,
-        foods=foods, status=Status.PLANNED if planned else Status.HAPPENED, guessed=sorted(text.guessed),
+        foods=foods, status=status, guessed=sorted(text.guessed),
     )  # fmt: skip
     return entry, said_day
 
@@ -241,15 +302,6 @@ def _day(text: _Text, today: date, default: date) -> tuple[date, bool]:
         text.rest = re.sub(r"\btonight\b", " night ", text.rest, flags=re.I)
         return today, True
     return default, False
-
-
-def _category(text: _Text) -> Category:
-    text.guessed.add("category")
-    lookup = {word: category for category, words in KEYWORDS.items() for word in words.split()}
-    for word in re.findall(r"[a-z]+", text.rest.lower()):
-        if word in lookup:
-            return lookup[word]
-    return Category.OTHER
 
 
 def _distance(text: _Text) -> float | None:
@@ -371,7 +423,7 @@ def _part_of_day(text: _Text) -> PartOfDay | None:
     return None
 
 
-def _foods(text: _Text, category: Category) -> list[str]:
+def _foods(text: _Text, category: str) -> list[str]:
     pattern = r"\b(had|ate|eating)\s+(?:the\s+|a\s+|an\s+|some\s+)?(.+?)(?=$|[¦.;]|,(?!\s*\w+\s*(?:,|and\b))|\b(?:with|at|on|for|in)\b)"
     match = re.search(pattern, text.rest, re.IGNORECASE)
     if not match:
@@ -384,7 +436,7 @@ def _foods(text: _Text, category: Category) -> list[str]:
         )
         if n
     ]
-    if any(set(n.lower().split()) & MEALS for n in names) or (
+    if any(set(n.lower().split()) & MEAL_WORDS for n in names) or (
         match[1].lower() == "had" and category != Category.FOOD
     ):
         return []
@@ -416,7 +468,7 @@ def _place(text: _Text) -> str | None:
     return (name if name != name.lower() else name.title()) or None
 
 
-def _title(text: _Text, activity: str | None, category: Category) -> str:
+def _title(text: _Text, activity: str | None, category: str) -> str:
     title = _tidy(re.sub(r"\s*¦\s*", " ", text.rest))
     title = re.sub(
         r"^(?:i\s+)?(?:went\s+(?:for|to)\s+|had\s+|did\s+|have\s+|got\s+)?(?:an?\s+|the\s+|my\s+|some\s+)?",

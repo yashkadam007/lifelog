@@ -1,8 +1,9 @@
 "use client";
 import { useState } from "react";
 import { announceChange, api, useApi } from "@/lib/api";
-import { CATEGORIES, CHAPTER_TYPES, type Category, type Chapter, type ChapterCard, type ChapterType } from "@/lib/types";
+import { CHAPTER_TYPES, type Chapter, type ChapterCard, type ChapterType } from "@/lib/types";
 import { Dialog } from "./Dialog";
+import { useShell } from "./Shell";
 
 export function ChapterForm({ chapter, inside, today, close, done }: { chapter?: Chapter; inside?: Chapter; today: string; close: () => void; done: (id: string) => void }) {
   const [form, setForm] = useState({
@@ -10,6 +11,7 @@ export function ChapterForm({ chapter, inside, today, close, done }: { chapter?:
     end_day: chapter ? chapter.end_day : inside?.end_day ?? null, parent_id: chapter?.parent_id ?? inside?.id ?? null, rule_category: chapter?.rule_category ?? null,
     rule_word: chapter?.rule_word ?? "", goal: chapter?.goal ?? "", note: chapter?.note ?? "", people: chapter?.people.join(", ") ?? "",
   });
+  const { status } = useShell();
   const [error, setError] = useState("");
   const { data } = useApi<{ chapters: ChapterCard[] }>("/chapters");
   const set = (next: Partial<typeof form>) => setForm({ ...form, ...next });
@@ -34,7 +36,7 @@ export function ChapterForm({ chapter, inside, today, close, done }: { chapter?:
     </div>
     <h2 className="eyebrow">What counts</h2>
     <div className="fields">
-      <div className="field"><span>Kind</span><select aria-label="Only this kind" value={form.rule_category ?? ""} onChange={(e) => set({ rule_category: (e.target.value || null) as Category | null })}><option value="">Any</option>{Object.entries(CATEGORIES).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></div>
+      <div className="field"><span>Kind</span><select aria-label="Only this kind" value={form.rule_category ?? ""} onChange={(e) => set({ rule_category: e.target.value || null })}><option value="">Any</option>{status?.categories.map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}</select></div>
       <div className="field"><span>Mentions</span><input aria-label="Mentions the word" value={form.rule_word} maxLength={40} placeholder="run" onChange={(e) => set({ rule_word: e.target.value })} /></div>
     </div>
     <p className="hint">{form.rule_category || form.rule_word ? "Only matching entries in these dates are added." : everything ? "Everything you log in these dates is added." : "Nothing is added by itself. Set what counts, or add entries one at a time from their page."}</p>

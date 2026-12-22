@@ -93,3 +93,28 @@ def frequent(db: Session, *, since: date, limit: int = 4) -> list[Entry]:
         .order_by(counts.c.times.desc())
     )
     return list({e.title.lower(): e for e in db.scalars(query)}.values())
+
+
+def ongoing(db: Session) -> list[Entry]:
+    """Started and not finished, latest first."""
+    query = select(Entry).where(Entry.status == Status.ONGOING, Entry.deleted_at.is_(None))
+    return list(db.scalars(query.order_by(Entry.day.desc(), Entry.start_min.desc())))
+
+
+def inside(db: Session, entry_id: str) -> list[Entry]:
+    query = select(Entry).where(Entry.parent_id == entry_id, Entry.deleted_at.is_(None))
+    return list(db.scalars(query.order_by(Entry.day, Entry.start_min, Entry.created_at)))
+
+
+def years(db: Session) -> list[int]:
+    query = select(func.strftime("%Y", Entry.day)).where(Entry.deleted_at.is_(None)).distinct()
+    return sorted(int(y) for y in db.scalars(query))
+
+
+def first_visits(db: Session) -> dict[str, date]:
+    query = (
+        select(Entry.place_id, func.min(Entry.day))
+        .where(Entry.place_id.is_not(None), Entry.deleted_at.is_(None), Entry.status == Status.HAPPENED)
+        .group_by(Entry.place_id)
+    )
+    return {place: day for place, day in db.execute(query)}

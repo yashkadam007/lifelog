@@ -1,7 +1,7 @@
 "use client";
 import { useId, useState } from "react";
 import { fromInput, toInput } from "@/lib/time";
-import { CATEGORIES, type AppStatus, type Category, type EntryValues, type PartOfDay } from "@/lib/types";
+import { type AppStatus, type EntryValues, type PartOfDay } from "@/lib/types";
 
 const PARTS: [PartOfDay | null, string][] = [[null, "Any time"], ["morning", "Morning"], ["afternoon", "Afternoon"], ["evening", "Evening"]];
 
@@ -47,8 +47,8 @@ export function EntryFields({ values, change, guessed = [], locked = false, stat
       {!locked && <>
         <div className="field"><span>What</span><input aria-label="What" value={values.title} maxLength={160} onChange={(e) => change({ title: e.target.value })} />{guess("title")}</div>
         <div className="field"><span>Kind</span>
-          <select aria-label="Category" className={`pill c-${values.category}`} value={values.category} onChange={(e) => change({ category: e.target.value as Category })}>
-            {Object.entries(CATEGORIES).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          <select aria-label="Category" className={`pill c-${values.category}`} value={values.category} onChange={(e) => change({ category: e.target.value })}>
+            {status?.categories.map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}
           </select>{guess("category")}
         </div>
         <div className="field"><span>Day</span><input aria-label="Day" type="date" required value={values.day} onChange={(e) => e.target.value && change({ day: e.target.value })} />{guess("day")}</div>

@@ -44,7 +44,24 @@ def test_reads_an_answer():
         "happened",
     )
     assert entry.guessed == ["category", "time"]
+    categories = seen[0].pop("categories")
+    assert categories[1][:2] == ["food", "Food & drink"]
     assert seen == [{"text": "dinner", "now": "2026-11-09T17:00", "weekday": "Monday", "day": "2026-11-09"}]
+
+
+def test_reads_todos_and_things_in_progress():
+    going = {"title": "Going out", "day": "2026-11-09", "ongoing": True}
+    todos = [{"title": "Change bike oil", "day": "2026-11-15"}, {"title": "Old", "day": "2026-11-01"}]
+    with bridge({"entries": [going, {**going, "end": "16:00", "start": "15:00"}], "todos": todos}) as parser:
+        draft = parser.parse("x", now=NOW, day=NOW.date())
+    assert [(e.status, e.start_min, e.guessed) for e in draft.entries] == [
+        ("ongoing", 1020, ["time"]),
+        ("happened", 900, []),
+    ]
+    assert [(t.title, str(t.day)) for t in draft.tasks] == [
+        ("Change bike oil", "2026-11-15"),
+        ("Old", "None"),
+    ]
 
 
 @pytest.mark.parametrize(

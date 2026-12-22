@@ -113,6 +113,8 @@ class Entry(Base):
     timezone: Mapped[str]
     distance_km: Mapped[float | None]
     place_id: Mapped[str | None] = mapped_column(ForeignKey("places.id", ondelete="SET NULL"), index=True)
+    # The outing this happened during, such as dinner inside an evening out.
+    parent_id: Mapped[str | None] = mapped_column(ForeignKey("entries.id", ondelete="SET NULL"), index=True)
     note: Mapped[str] = mapped_column(Text, default="")
     said: Mapped[str | None] = mapped_column(Text)  # the words typed into quick add
     fields: Mapped[dict] = mapped_column(JSON, default=dict)
@@ -173,6 +175,41 @@ class ChapterChoice(Base):
         ForeignKey("entries.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     included: Mapped[bool]
+
+
+class Task(Base):
+    """Something to do, with or without a day. Doing it adds an entry to the log."""
+
+    __tablename__ = "tasks"
+    __table_args__ = (Index("ix_tasks_day", "day"),)
+    id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
+    title: Mapped[str]
+    note: Mapped[str] = mapped_column(Text, default="")
+    day: Mapped[date | None]
+    done_day: Mapped[date | None]
+    entry_id: Mapped[str | None] = mapped_column(ForeignKey("entries.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class CategoryRow(Base):
+    __tablename__ = "categories"
+    key: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(collation="NOCASE"), unique=True)
+    colour: Mapped[str]
+    words: Mapped[str] = mapped_column(Text, default="")
+    position: Mapped[int]
+
+
+class Preferences(Base):
+    """One row. Choices about how the log behaves, as opposed to where it runs (config.py)."""
+
+    __tablename__ = "preferences"
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    waking_start: Mapped[int] = mapped_column(default=7 * 60)
+    waking_end: Mapped[int] = mapped_column(default=23 * 60)
+    overlap: Mapped[str] = mapped_column(default="split")
+    passcode: Mapped[str | None]  # salt and scrypt hash
+    sync_paused: Mapped[bool] = mapped_column(default=False)
 
 
 class SyncState(Base):

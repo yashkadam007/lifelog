@@ -1,19 +1,20 @@
 """Rules for one entry: how its time is stored, what a synced entry allows, and what surrounds it."""
 
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from lifelog.config import get_settings
+from lifelog.crud import categories as category_crud
 from lifelog.crud import chapters as chapter_crud
 from lifelog.crud import entries as entry_crud
 from lifelog.crud import names as name_crud
 from lifelog.db.models import Chapter, Entry, utcnow
 from lifelog.errors import Invalid
 from lifelog.services import membership
-from lifelog.vocabulary import Category, PartOfDay, Status
+from lifelog.vocabulary import PartOfDay, Status
 
 EARLIEST = date(1900, 1, 1)
 # Facts a synced entry takes from its source. People, place, food, notes and extra fields stay yours.
@@ -24,7 +25,7 @@ SOURCE_OWNED = {
 
 class NewEntry(BaseModel):
     title: str = Field(min_length=1, max_length=160)
-    category: Category = Category.OTHER
+    category: str = "other"
     activity: str | None = Field(default=None, max_length=40)
     status: Status = Status.HAPPENED
     day: date
@@ -52,7 +53,7 @@ class EntryChange(BaseModel):
     """Only the fields that were sent are changed."""
 
     title: str | None = Field(default=None, min_length=1, max_length=160)
-    category: Category | None = None
+    category: str | None = None
     activity: str | None = Field(default=None, max_length=40)
     status: Status | None = None
     day: date | None = None
@@ -68,10 +69,19 @@ class EntryChange(BaseModel):
     fields: dict[str, str] | None = Field(default=None, max_length=30)
 
 
+class Finish(BaseModel):
+    """When something in progress ended, if known, and what happened during it."""
+
+    end_min: int | None = Field(default=None, ge=0, lt=1440)
+    entries: list[NewEntry] = Field(default_factory=list, max_length=20)
+
+
 @dataclass
 class EntryDetail:
     entry: Entry
     chapters: list[Chapter]
+    parent: Entry | None = None
+    inside: list[Entry] = field(default_factory=list)
     before: Entry | None = None
     after: Entry | None = None
     overlaps: list[Entry] = field(default_factory=list)
@@ -101,6 +111,9 @@ def create(db: Session, items: list[NewEntry]) -> list[Entry]:
     created = []
     for item in items:
         _check_day(item.day, item.status)
+        category_crud.get(db, item.category)
+        if item.status == Status.ONGOING and (item.start_min is None or item.end_min or item.duration_min):
+            raise Invalid("Something in progress has a start and no end.")
         entry = Entry(
             title=item.title, category=item.category, activity=item.activity, status=item.status, day=item.day,
             timezone=get_settings().timezone, distance_km=item.distance_km, note=item.note.strip(), said=item.said,
@@ -125,6 +138,8 @@ def change(db: Session, entry_id: str, changes: EntryChange) -> Entry:
         if name in sent and sent[name] is None:
             raise Invalid(f"{name} can't be empty.")
     _check_day(sent.get("day", entry.day), sent.get("status", entry.status))
+    if "category" in sent:
+        category_crud.get(db, sent["category"])
     for name in ("title", "category", "activity", "status", "day", "distance_km"):
         if name in sent:
             setattr(entry, name, sent[name])
@@ -136,6 +151,11 @@ def change(db: Session, entry_id: str, changes: EntryChange) -> Entry:
             duration=sent.get("duration_min", entry.duration_min),
             part=sent.get("part_of_day", entry.part_of_day),
         )
+    if entry.status == Status.ONGOING:
+        if sent.get("end_min") is not None:
+            entry.status = Status.HAPPENED  # giving it an end finishes it
+        elif entry.start_min is None or entry.minutes is not None:
+            raise Invalid("Something in progress has a start and no end.")
     if "note" in sent:
         entry.note = (sent["note"] or "").strip()
     if "fields" in sent:
@@ -143,6 +163,27 @@ def change(db: Session, entry_id: str, changes: EntryChange) -> Entry:
     _attach(db, entry, **{k: sent[k] for k in ("place", "people", "foods") if k in sent})
     db.flush()
     return entry
+
+
+def finish(db: Session, entry_id: str, item: Finish) -> list[Entry]:
+    """End something in progress. What happened during it is kept inside it, each with only the time it was given."""
+    entry = entry_crud.get(db, entry_id)
+    if entry.status != Status.ONGOING or entry.start_min is None:
+        raise Invalid("That's already finished.")
+    if (end := item.end_min) is not None:
+        # The clock time given is the first one after the start, so 00:30 ends the same night.
+        end += 0 if end > entry.start_min else 1 if end == entry.start_min else 1440
+        ended = datetime.combine(entry.day, time()) + timedelta(minutes=end)
+        if ended > get_settings().now() + timedelta(minutes=1):
+            raise Invalid("That time hasn't come yet.")
+        set_time(entry, start=entry.start_min, end=end, duration=None, part=None)
+    entry.status = Status.HAPPENED
+    inner = create(db, item.entries)
+    for one in inner:
+        one.parent_id = entry.id
+    _attach(db, entry, people=[p.name for e in (entry, *inner) for p in e.people])
+    db.flush()
+    return [entry, *inner]
 
 
 def remove(db: Session, entry_id: str) -> None:
@@ -167,11 +208,16 @@ def detail(db: Session, entry_id: str) -> EntryDetail:
     if entry.place_id:
         visits = entry_crud.visits(db, entry.place_id)
         result.visit_count, result.first_visit = len(visits), visits[0] if visits else None
+    result.inside = entry_crud.inside(db, entry.id)
+    if entry.parent_id:
+        parent = db.get(Entry, entry.parent_id)
+        result.parent = parent if parent and parent.deleted_at is None else None
     if entry.start_min is None:
         return result
+    related = {entry.id, entry.parent_id, *(e.id for e in result.inside)}
     end = entry.end_min or entry.start_min
     for other in entry_crud.between(db, entry.day, entry.day):
-        if other.id == entry.id or other.start_min is None or other.status == Status.SKIPPED:
+        if other.id in related or other.start_min is None or other.status == Status.SKIPPED:
             continue
         other_end = other.end_min or other.start_min
         if other.start_min < end and other_end > entry.start_min:
@@ -186,7 +232,7 @@ def detail(db: Session, entry_id: str) -> EntryDetail:
 def _check_day(day: date, status: str) -> None:
     if day < EARLIEST:
         raise Invalid("That day is too far back.")
-    if status == Status.HAPPENED and day > get_settings().now().date():
+    if status in (Status.HAPPENED, Status.ONGOING) and day > get_settings().now().date():
         raise Invalid("That day hasn't happened yet. Save it as planned.")
 
 

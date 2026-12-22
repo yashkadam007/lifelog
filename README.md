@@ -4,8 +4,13 @@ A private, searchable record of your days. Type what you did in plain words, and
 
 - **Today, week and month** with overlapping, untimed and past-midnight entries
 - **Quick add** that reads a sentence and marks what it guessed
+- **Going out, then back**: say "going out" now and "I'm back, had dinner with Sam" later
+- **To-dos** to jot down now and give a day when you have time; ticking one off logs it
+- **Search** in plain words, such as "every run over 15 km", read on your own server
+- **Year, People and Atlas** for totals, who you spend time with, and where you've been
 - **Chapters** for trips, home visits, projects and habits, nested or overlapping
 - **Fitlog sync** that brings workouts in one way, without duplicates
+- **Your own categories**, an optional passcode, and dark mode
 - **Export** to JSON or CSV, and a checked backup every night
 
 ## Run it locally
@@ -41,6 +46,14 @@ Quick add works with built-in rules alone. To have Claude refine them, put an AP
 (umask 077; read -rs KEY; echo "$KEY" > ~/.config/lifelog/anthropic-key)
 ```
 
+Claude is sent the sentence, the date and time, and the names and words of your categories. Nothing else in your log leaves the server.
+
+## Forgotten passcode
+
+```bash
+podman exec lifelog-web python -m lifelog.services.passcode
+```
+
 ## Restore a backup
 
 ```bash
@@ -51,3 +64,5 @@ systemctl --user start lifelog
 ```
 
 Backups sit on the same disk as the log. Copy them somewhere else too.
+
+What comes next is in [TODO.md](TODO.md).

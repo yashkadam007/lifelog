@@ -6,6 +6,7 @@ from datetime import date
 from sqlalchemy.orm import Session
 
 from lifelog.config import get_settings
+from lifelog.crud import categories as category_crud
 from lifelog.crud import chapters as chapter_crud
 from lifelog.crud import entries as entry_crud
 from lifelog.crud import names as name_crud
@@ -15,6 +16,7 @@ from lifelog.parsing.claude import ClaudeParser
 from lifelog.parsing.draft import Draft, Parser
 from lifelog.parsing.rules import RulesParser
 from lifelog.services.membership import includes
+from lifelog.vocabulary import Category
 
 
 @dataclass
@@ -23,6 +25,7 @@ class Suggestion:
     # For each entry, in order: chapters it would join, and earlier visits to its place.
     inside: list[list[str]] = field(default_factory=list)
     visits: list[int] = field(default_factory=list)
+    finishing: Entry | None = None  # what "I'm back" brings to an end
     already_logged: int = 0  # entries a drafted chapter would collect
 
 
@@ -37,13 +40,18 @@ def parser_for(engine: str) -> Parser:
 
 def suggest(db: Session, parser: Parser, text: str, day: date | None) -> Suggestion:
     now = get_settings().now()
-    return enrich(db, parser.parse(text, now=now, day=day or now.date()))
+    return enrich(db, parser.parse(text, now=now, day=day or now.date(), known=category_crud.words(db)))
 
 
 def enrich(db: Session, draft: Draft) -> Suggestion:
     result = Suggestion(draft=draft)
     known = {name.lower(): name for name in name_crud.all_people(db)}
+    categories = {c.key for c in category_crud.words(db)}
+    if draft.finished:
+        result.finishing = next(iter(entry_crud.ongoing(db)), None)
     for entry in draft.entries:
+        if entry.category not in categories:
+            entry.category = Category.OTHER
         entry.people = [known.get(name.lower(), name) for name in entry.people]
         visits = 0
         if entry.place and (place := name_crud.find_place(db, entry.place)):
