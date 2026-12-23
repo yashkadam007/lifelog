@@ -242,8 +242,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
         try {
           const { draft } = await api<Suggestion>("/drafts", "POST", { text: asTodo(words) }, stop.signal);
           if (stop.signal.aborted) return;
-          const ahead = day && today && day > today ? day : null; // opened from a day still to come
-          setTodos((draft.tasks.length ? draft.tasks : [{ title: words.slice(0, 160), day: null }]).map((t) => ({ ...t, day: t.day ?? ahead })));
+          setTodos(draft.tasks.length ? draft.tasks : [{ title: words.slice(0, 160), day: null }]);
           setCards([]);
           setChapter(null);
           setFound(null);

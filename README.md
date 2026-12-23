@@ -19,7 +19,7 @@ A private, searchable record of your days. Type what you did in plain words, and
 
 ## Everyday logging
 
-Tap **+** or press ⌘K and type a sentence. Each detail comes back as a chip. A dashed chip is a guess, and tapping any chip changes just that detail. Enter saves. Switch from **Log** to **To-do** at the top to add something for later, or type it under **To do** on Today.
+Tap **+** or press ⌘K and type a sentence. Each detail comes back as a chip. A dashed chip is a guess, and tapping any chip changes just that detail. Enter saves. Switch from **Log** to **To-do** at the top to add something for later, or type it under **To do** on Today. It gets a day only when you name one, such as "today" or "on Sunday".
 
 On a day, a gap offers **Fill it in** or **Skip**, a plan offers **It happened** or **Skipped**, and the note at the end saves as you type. Notes and highlights leave logged time unchanged. To correct an entry, try "Actually, I got back at 9:30 pm" or "Dinner lasted 45 minutes". Choose the matching entry, check the change and press Apply. Undo is available in the confirmation.
 

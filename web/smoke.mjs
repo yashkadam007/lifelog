@@ -231,7 +231,11 @@ try {
   await phone.goto(base + "/");
   await phone.getByLabel("New to-do").fill("Water the plants");
   await phone.getByRole("button", { name: "Add", exact: true }).click();
-  await phone.locator(".day-todo").getByRole("checkbox", { name: "Done: Water the plants" }).waitFor();
+  await phone.getByText("Added Water the plants to your list, with no day").waitFor();
+  assert.equal(await phone.getByRole("checkbox", { name: "Done: Water the plants" }).count(), 0);
+  await phone.getByLabel("New to-do").fill("Sweep the yard today");
+  await phone.getByRole("button", { name: "Add", exact: true }).click();
+  await phone.locator(".day-todo").getByRole("checkbox", { name: "Done: Sweep the yard" }).waitFor();
   await phone.locator(".nav .add").click();
   await phone.getByRole("button", { name: "To-do", exact: true }).click();
   await phone.getByLabel("What do you need to do?").fill("Dinner booking at Old Mill tomorrow");
@@ -240,7 +244,8 @@ try {
   await phone.getByRole("button", { name: "Save", exact: true }).click();
   await phone.getByText(/^Saved: to do: Dinner booking/).waitFor();
   const added = (await call("/tasks")).open;
-  assert.equal(added.find((t) => t.title === "Water the plants").day, today);
+  assert.equal(added.find((t) => t.title === "Water the plants").day, null);
+  assert.equal(added.find((t) => t.title === "Sweep the yard").day, today);
   assert.equal(added.find((t) => t.title.startsWith("Dinner booking")).day, day(1));
   if (shots) await phone.screenshot({ path: path.join(shots, "phone-today-todo.png"), fullPage: true });
   await phone.locator(".nav .add").click();
@@ -249,7 +254,7 @@ try {
   await phone.getByRole("button", { name: "Log", exact: true }).click();
   await phone.locator(".got").getByRole("button", { name: /^What: Change bike oil/i }).waitFor();
   await phone.getByRole("button", { name: "Cancel", exact: true }).click();
-  for (const t of added.filter((t) => /^(Water the plants|Dinner booking)/.test(t.title))) await call(`/tasks/${t.id}`, "DELETE");
+  for (const t of added.filter((t) => /^(Water the plants|Sweep the yard|Dinner booking)/.test(t.title))) await call(`/tasks/${t.id}`, "DELETE");
   await phone.goto(base + "/todo/");
   await phone.getByLabel("New to-do").fill("buy stamps tomorrow");
   await phone.getByRole("button", { name: "Add", exact: true }).click();

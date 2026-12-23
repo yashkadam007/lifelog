@@ -28,7 +28,7 @@ export default function Todo() {
       {used.length > 1 && <select className="box" aria-label="Show one category" value={category} onChange={(e) => setCategory(e.target.value)}><option value="">All categories</option>{status?.categories.filter((c) => used.includes(c.key)).map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}{used.includes("none") && <option value="none">No category</option>}</select>}</Head>
     <Choice label="Show" className="tabs-phone" value={tab} change={setTab} options={[["list", "List"], ["plan", "Free time"]]} />
     <div className={`cols todo-cols phone-${tab}`}>
-      <div className="list-side"><AddTask placeholder="Fix the gate on Sunday" />
+      <div className="list-side"><AddTask />
         <Reminders data={data} />
         <div className="tasks">{groups.map(([name, tasks]) => tasks.length > 0 && <section key={name}><h2>{name} <small>{tasks.length}</small></h2><ul>{tasks.map((t) => <TaskRow key={t.id} task={t} today={today} opened={t.id === opened} />)}</ul></section>)}
           {!open.length && <p className="dim">Nothing to do. Things you add here wait until you give them a day.</p>}
