@@ -88,7 +88,7 @@ def test_year(api, log):
         3,
     )
     assert year["new_places"] == 0  # Visiting Old Mill in 2025 also counts for its city and region.
-    assert [p["entries"] for p in year["periods"]][9:] == [2, 1, 0]
+    assert year["days"]["2026-11-08"] and "2025-10-21" not in year["days"]
     assert year["years"] == [2025, 2026] and year["people"][0] == {
         "name": "Alex",
         "times": 1,
@@ -97,7 +97,21 @@ def test_year(api, log):
     }
     assert year["waking_share"] == pytest.approx((60 + 150) / (313 * 960))
     every = api.get("/api/year").json()
-    assert [p["label"] for p in every["periods"]] == ["2025", "2026"] and every["start"] == "2025-10-21"
+    assert {d[:4] for d in every["days"]} == {"2025", "2026"} and every["start"] == "2025-10-21"
+
+
+def test_months_count_days_from_entries_and_trips_once(api, add):
+    trip = {"type": "trip", "people": ["Sam"], "place": "Upland"}
+    trip |= {"title": "Away", "start_day": "2026-10-30", "end_day": "2026-11-02"}
+    api.post("/api/chapters", json=trip)
+    add(day="2026-11-02", people=["Sam"], place="Old Mill, Upland", category="food", foods=["Soup"])
+    add(day="2026-11-05", people=["Sam"])
+    add(day="2024-11-05", people=["Sam"])
+    sam, atlas = api.get("/api/people").json()[0], api.get("/api/atlas").json()
+    assert sam["months"][-2:] == [["2026-10", 2], ["2026-11", 3]] and len(sam["months"]) == 12
+    places = {c["place"]["name"]: c for c in atlas["places"]}
+    assert places["Upland"]["months"][-2:] == [["2026-10", 2], ["2026-11", 2]]
+    assert places["Old Mill"]["category"] == "food" and atlas["foods"][0]["usual"] == "Old Mill"
 
 
 def test_people(api, log):

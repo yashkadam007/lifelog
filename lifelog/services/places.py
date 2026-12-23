@@ -1,6 +1,7 @@
 """The atlas: where you've been and what you ate. A place counts towards every place around it."""
 
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 
@@ -30,6 +31,8 @@ class PlaceCard:
     minutes: int
     first_day: date | None
     last_day: date | None
+    category: str | None  # of most visits
+    months: list[tuple[str, int]]  # days there in each of the last twelve, oldest first
 
 
 @dataclass
@@ -37,6 +40,7 @@ class Food:
     name: str
     times: int
     last: Entry
+    usual: str | None  # the place it is had most
 
 
 @dataclass
@@ -70,7 +74,10 @@ def atlas(db: Session) -> Atlas:
     return Atlas(
         today=today,
         places=sorted((c for c in cards if c.days), key=_most_first),
-        foods=sorted((Food(n, len(v), v[-1]) for n, v in foods.items()), key=lambda f: (-f.times, f.name)),
+        foods=sorted(
+            (Food(n, len(v), v[-1], _most(e.place.name for e in v if e.place)) for n, v in foods.items()),
+            key=lambda f: (-f.times, f.name),
+        ),
     )
 
 
@@ -123,6 +130,10 @@ def _most_first(card: PlaceCard) -> tuple[int, int, str]:
     return -(card.visits + card.trips), -card.days, card.place.name
 
 
+def _most(values: Iterable[str]) -> str | None:
+    return next((value for value, _ in Counter(values).most_common(1)), None)
+
+
 def _card(place: Place, group: history.History) -> PlaceCard:
     entries = group.entries
     trips, days = group.travel
@@ -135,4 +146,6 @@ def _card(place: Place, group: history.History) -> PlaceCard:
         minutes=minutes(entries),
         first_day=min(days, default=None),
         last_day=max(days, default=None),
+        category=_most(e.category for e in entries),
+        months=history.by_month(days, group.through),
     )

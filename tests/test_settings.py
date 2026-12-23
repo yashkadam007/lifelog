@@ -7,7 +7,13 @@ BLUE = {"name": "Photography", "colour": "green", "words": "camera, Photos"}
 
 def test_categories(api, add):
     made = api.post("/api/categories", json=BLUE).json()
-    assert made == {"key": "photography", "name": "Photography", "colour": "green", "words": "camera photos"}
+    assert made == {
+        "key": "photography",
+        "name": "Photography",
+        "colour": "green",
+        "icon": "other",
+        "words": "camera photos",
+    }
     assert api.post("/api/categories", json=BLUE).status_code == 422
     assert api.post("/api/categories", json={**BLUE, "name": "X", "colour": "url(evil)"}).status_code == 422
     draft = api.post("/api/drafts", json={"text": "cleaned the camera"}).json()
@@ -18,7 +24,10 @@ def test_categories(api, add):
         == 404
     )
 
-    api.put("/api/categories/photography", json={**BLUE, "name": "Photos"})
+    assert api.post("/api/categories", json={**BLUE, "name": "X", "icon": "<svg>"}).status_code == 422
+    assert api.put("/api/categories/photography", json={**BLUE, "icon": "camera"}).json()["icon"] == "camera"
+    renamed = api.put("/api/categories/photography", json={**BLUE, "name": "Photos"}).json()
+    assert renamed["icon"] == "camera"
     assert "Photos" in api.get("/api/export.csv").text
     assert api.delete("/api/categories/photography").status_code == 204
     assert api.get(f"/api/entries/{entry['id']}").json()["entry"]["category"] == "other"

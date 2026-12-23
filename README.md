@@ -8,10 +8,10 @@ A private, searchable record of your days. Type what you did in plain words, and
 - **To-dos** with completion dates, searchable history, recurring schedules, deadlines and in-app reminders
 - **Task planning** with time estimates, categories, subtasks, dependencies, a Someday list and a weekend planner
 - **Favourites** you pin once and log again with only the details you chose
-- **Review day** for unfinished activities, plans, overdue tasks, gaps, notes and highlights
+- **A day drawn to scale**, with chapters above it, open gaps you can fill or skip, and plans to confirm where they sit
 - **Weekly review** of highlights, workouts, people, time by category and open to-dos
 - **Search** in plain words, such as "every run over 15 km" or "How many times did I go out last month?", answered on your own server
-- **Year, People and Atlas** for totals, who you spend time with, and where you've been
+- **Year, People and Atlas** for a heatmap of every day, who you spend time with, and where you've been, month by month
 - **Chapters** for trips, home visits, projects and habits, nested or overlapping
 - **Fitlog sync** by workout ID, with a choice to merge or keep similar manual workouts
 - **Your own categories**, an optional passcode, and dark mode
@@ -19,11 +19,13 @@ A private, searchable record of your days. Type what you did in plain words, and
 
 ## Everyday logging
 
-Open any day and choose **Review day**. Saving a note or starring a memory leaves logged time unchanged. To correct an entry, try "Actually, I got back at 9:30 pm" or "Dinner lasted 45 minutes". Choose the matching entry, check the change and press Apply. Undo is available in the confirmation.
+Tap **+** or press ⌘K and type a sentence. Each detail comes back as a chip. A dashed chip is a guess, and tapping any chip changes just that detail. Enter saves.
+
+On a day, a gap offers **Fill it in** or **Skip**, a plan offers **It happened** or **Skipped**, and the note at the end saves as you type. Notes and highlights leave logged time unchanged. To correct an entry, try "Actually, I got back at 9:30 pm" or "Dinner lasted 45 minutes". Choose the matching entry, check the change and press Apply. Undo is available in the confirmation.
 
 If "Changed the bike oil" matches a to-do, select it in quick add to link the completion to that entry. Reopening a matched task keeps the entry. Choose a calendar schedule to keep the original cadence or repeat after completion to count from the day you did the work.
 
-To plan free time, open **Plan my weekend** in To-do. Pick an opening, choose tasks that fit and confirm. Openings come from your waking hours, timed entries and scheduled tasks, so commitments you haven't logged won't show. On a phone, swipe a day to move to the next or previous one. Swipe a to-do right to complete it or left to reschedule it. Both open the choices before anything changes.
+To plan free time, use **Free time** in To-do. Pick an opening and tap a task that fits. Undo is in the confirmation. Openings come from your waking hours, timed entries and scheduled tasks, so commitments you haven't logged won't show. On a phone, swipe a day to move to the next or previous one. Swipe a to-do right to complete it or left to change it. The confirmation has Undo and **It was yesterday**.
 
 Timed reminders appear in Today and To-do. They do not send phone notifications. Quick add can recover an interrupted draft in the same tab for up to 24 hours while the server keeps running. The tab stores a random lookup key. Save or Cancel clears the draft. With a passcode enabled, the screen locks after 15 minutes of inactivity.
 

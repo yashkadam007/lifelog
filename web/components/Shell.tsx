@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import NextLink from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { announceChange, api, lockedEvent, useApi } from "@/lib/api";
@@ -11,7 +11,9 @@ import { QuickAdd, type Backup } from "./QuickAdd";
 
 interface Toast {
   text: string;
-  undo?: () => void | Promise<void>;
+  undo?: () => unknown;
+  /** Another quick change to offer, like "It was yesterday". */
+  also?: [string, () => unknown];
 }
 /** Where quick add begins: on a day, with some words typed, or bringing something in progress to an end. */
 export interface Start {
@@ -27,23 +29,27 @@ interface ShellActions {
   status?: AppStatus;
   /** The name of a category. */
   kind: (key: string) => string;
+  icon: (key: string) => IconName;
 }
-const Actions = createContext<ShellActions>({ log: () => {}, toast: () => {}, kind: (key) => key });
+const Actions = createContext<ShellActions>({ log: () => {}, toast: () => {}, kind: (key) => key, icon: () => "other" });
 export const useShell = () => useContext(Actions);
 
-export const LINKS: { href: string; label: string; icon: IconName; also: string[]; hint?: string }[] = [
+type Link = { href: string; label: string; icon: IconName; also?: string[]; hint?: string };
+const FIRST: Link[] = [
   { href: "/", label: "Today", icon: "today", also: ["/entry/"] },
   { href: "/week/", label: "Calendar", icon: "calendar", also: ["/month/"] },
-  { href: "/todo/", label: "To-do", icon: "todo", also: [] },
-  { href: "/search/", label: "Search", icon: "search", also: [] },
-  // A phone has room for four. The rest are behind More.
-  { href: "/chapters/", label: "Chapters", icon: "chapters", also: ["/chapter/"], hint: "Trips, home visits, projects and habits" },
-  { href: "/year/", label: "Year", icon: "year", also: [], hint: "Totals and where your time went" },
-  { href: "/people/", label: "People", icon: "people", also: ["/person/"], hint: "Who you spend time with" },
-  { href: "/atlas/", label: "Atlas", icon: "atlas", also: ["/place/"], hint: "Places you’ve been and what you ate" },
-  { href: "/settings/", label: "Settings", icon: "settings", also: [], hint: "Categories, totals, data and privacy" },
 ];
-export const ON_A_PHONE = 4;
+const SEARCH: Link = { href: "/search/", label: "Search", icon: "search" };
+/** A phone has room for four and the button in the middle. These are behind More. */
+export const REST: Link[] = [
+  { href: "/todo/", label: "To-do", icon: "todo", hint: "What to do, and when it fits" },
+  { href: "/year/", label: "Year", icon: "year", hint: "Every day and where the time went" },
+  { href: "/chapters/", label: "Chapters", icon: "chapters", also: ["/chapter/"], hint: "Trips, home visits, projects and habits" },
+  { href: "/people/", label: "People", icon: "people", also: ["/person/"], hint: "Who you spend time with" },
+  { href: "/atlas/", label: "Atlas", icon: "atlas", also: ["/place/"], hint: "Where you’ve been and what you ate" },
+  { href: "/settings/", label: "Settings", icon: "settings", hint: "Categories, privacy and your data" },
+];
+const [TODO, ...OTHERS] = REST;
 const IDLE = 15 * 60_000; // the server forgets a device after this long too
 
 /** Categories choose from the colours in style.css. Keys are plain slugs made by the server. */
@@ -71,6 +77,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       toast: say,
       status,
       kind: (key: string) => status?.categories.find((c) => c.key === key)?.name ?? key,
+      icon: (key: string) => (status?.categories.find((c) => c.key === key)?.icon ?? "other") as IconName,
     }),
     [say, status],
   );
@@ -151,60 +158,55 @@ export function Shell({ children }: { children: React.ReactNode }) {
       />
     );
 
+  const item = (link: Link, className = "") => {
+    const here = path === link.href || !!link.also?.includes(path);
+    return (
+      <NextLink key={link.href} href={link.href} className={className} aria-current={here ? "page" : undefined}>
+        <Icon name={link.icon} />
+        {link.label}
+      </NextLink>
+    );
+  };
   return (
     <Actions.Provider value={actions}>
       <style>{categoryStyles(status)}</style>
       <div hidden={locked}>
         <div className="shell">
           <nav className="nav" aria-label="Main">
-            <div className="wordmark">Life Log</div>
-            {LINKS.map((link, i) => {
-              const here = path === link.href || link.also.includes(path);
-              return (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className={`${here ? "here" : ""} ${i < ON_A_PHONE ? "" : "extra"}`}
-                  aria-current={here ? "page" : undefined}
-                >
-                  <Icon name={link.icon} />
-                  {link.label}
-                </Link>
-              );
-            })}
-            <Link
-              href="/more/"
-              className={`more ${path === "/more/" || LINKS.slice(ON_A_PHONE).some((l) => l.href === path || l.also.includes(path)) ? "here" : ""}`}
-            >
-              <Icon name="more" />
-              More
-            </Link>
+            <div className="mark">Life Log</div>
+            {FIRST.map((link) => item(link))}
+            <button className="add" aria-label="Log something" onClick={() => actions.log()}>
+              <Icon name="plus" size={24} />
+            </button>
+            {item(TODO, "wide")}
+            {item(SEARCH)}
+            <hr />
+            {OTHERS.map((link) => item(link, link.href === "/settings/" ? "wide end" : "wide"))}
+            {item({ href: "/more/", label: "More", icon: "more", also: REST.flatMap((l) => [l.href, ...(l.also ?? [])]) }, "phone")}
           </nav>
           <main>
             <Suspense fallback={null}>{children}</Suspense>
           </main>
-          <button className="log-bar" onClick={() => actions.log()}>
-            What did you do? “gym 6 to 8”
-            <span>
-              <Icon name="plus" />
-            </span>
-          </button>
           {toast && (
             <div className="toast" role="status">
               <span>{toast.text}</span>
-              {toast.undo && (
-                <button
-                  onClick={async () => {
-                    setToast(null);
-                    try {
-                      await toast.undo?.();
-                    } catch (error) {
-                      say({ text: (error as Error).message });
-                    }
-                  }}
-                >
-                  Undo
-                </button>
+              {([toast.undo && ["Undo", toast.undo], toast.also] as (Toast["also"] | undefined)[]).map(
+                (choice) =>
+                  choice && (
+                    <button
+                      key={choice[0]}
+                      onClick={async () => {
+                        setToast(null);
+                        try {
+                          await choice[1]();
+                        } catch (error) {
+                          say({ text: (error as Error).message });
+                        }
+                      }}
+                    >
+                      {choice[0]}
+                    </button>
+                  ),
               )}
             </div>
           )}

@@ -107,7 +107,7 @@ Start HTTPS as soon as DNS access is available. It can run in parallel with earl
 | Monthly | Trends, new experiences, new places and changes from the previous month |
 | Yearly | A personal recap built from selected memories, milestones, chapters and totals |
 
-**Shipped so far in reviews:** the weekly review. Monthly and yearly recaps are still open.
+**Shipped so far in reviews:** the weekly review, a yearly heatmap of every day and time by category for each month. Milestones are still open. Monthly and yearly recaps are still open.
 
 Add an activity heatmap, milestones such as a first marathon or 100th gym session, and a view of which areas received more or less logged time. Show missing coverage and the overlap setting. Keep factual summaries as the default and make AI reflections optional.
 

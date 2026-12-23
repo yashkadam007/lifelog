@@ -165,16 +165,16 @@ def test_where_a_trip_went(text, place):
 
 
 def test_a_range_of_days_is_a_chapter():
-    chapter = parse("Japan 12–26 Oct with Robin, Tokyo then Kyoto").chapter
+    chapter = parse("Norway 12–26 Oct with Robin, Oslo then Bergen").chapter
     assert (chapter.title, chapter.start_day, chapter.end_day) == (
-        "Japan",
+        "Norway",
         date(2026, 10, 12),
         date(2026, 10, 26),
     )
     assert chapter.people == ["Robin"]
     assert [(s.title, s.start_day.day, s.end_day.day) for s in chapter.stops] == [
-        ("Tokyo", 12, 19),
-        ("Kyoto", 19, 26),
+        ("Oslo", 12, 19),
+        ("Bergen", 19, 26),
     ]
     across = parse("Goa 28 Dec to 3 Jan", now=datetime(2027, 1, 10, 9, 0)).chapter
     assert (across.start_day, across.end_day) == (date(2026, 12, 28), date(2027, 1, 3))

@@ -1,59 +1,65 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Problem, Stat, Stepper, ViewTabs } from "@/components/Views";
-import {WeekReview} from "@/components/WeekReview";
+import { useShell } from "@/components/Shell";
+import { Head, Kind, Problem, Rail, ViewTabs, weekStep } from "@/components/Views";
+import { WeekReview } from "@/components/WeekReview";
 import { useApi } from "@/lib/api";
-import { lanes } from "@/lib/lanes";
-import { addDays, clockRange, dateRange, daysBetween, entryName, hourLabel, hoursText, isDay, km, mondayOf, weekdayDay } from "@/lib/time";
-import type { AppStatus, Chapter, Entry, RangeView, Task } from "@/lib/types";
+import { addDays, clock, clockRange, daysBetween, daysFrom, entryName, hourLabel, hoursText, isDay, mondayOf, span, weekdayShort } from "@/lib/time";
+import type { RangeView } from "@/lib/types";
 
-const HOUR = 22;
+const HOUR = 36, LEAST = 22; // pixels
+interface Event { key: string; href: string; column: number; start: number; end: number; title: string; category: string; status: string; when: string }
+interface Placed { event: Event; left: number; width: number; top: number; height: number }
+
+/** Things that start close together share the width. One that starts later sits over the longer one, stepped in. */
+function place(events: Event[], from: number): Placed[] {
+  const clusters: { end: number; steps: { event: Event; top: number; height: number }[][] }[] = [];
+  for (const event of [...events].sort((a, b) => a.start - b.start || b.end - a.end)) {
+    const top = (event.start / 60 - from) * HOUR, height = Math.max((Math.min(event.end, 1440) / 60 - from) * HOUR - top - 2, LEAST), last = clusters.at(-1);
+    if (last && top < last.end) {
+      last.end = Math.max(last.end, top + height);
+      const step = last.steps.at(-1)!;
+      if (top - step[0].top < 38) step.push({ event, top, height }); else last.steps.push([{ event, top, height }]);
+    } else clusters.push({ end: top + height, steps: [[{ event, top, height }]] });
+  }
+  return clusters.flatMap((c) => c.steps.flatMap((step, k) => { const inset = Math.min(k * 14, 56), width = (100 - inset) / step.length; return step.map((p, j) => ({ ...p, left: inset + j * width, width })); }));
+}
 
 export default function Week() {
-  const asked = useSearchParams().get("day");
-  const { data: status, error: offline } = useApi<AppStatus>("/status");
-  const day = isDay(asked) ? asked : status?.today;
-  const start = day && mondayOf(day);
+  const asked = useSearchParams().get("day"), { status } = useShell();
+  const day = isDay(asked) ? asked : status?.today, start = day && mondayOf(day);
   const { data: view, error } = useApi<RangeView>(start ? `/range?start=${start}&end=${addDays(start, 6)}` : null);
-  if (!view || !start || !day) return <Problem text={error ?? offline} />;
-  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
-  const shown = view.entries.filter((e) => e.status !== "skipped");
-  const timed = shown.filter((e) => e.start_min !== null);
-  const from = timed.some((e) => e.start_min! < 360 || (e.end_min ?? 0) > 1440) ? 0 : 6;
-  const pieces = timed.flatMap((entry) => {
-    const column = daysBetween(start, entry.day), end = entry.end_min ?? entry.start_min! + 30;
-    const first = { entry, column, start: entry.start_min!, end: Math.min(end, 1440) };
-    return end > 1440 && column < 6 ? [first, { entry, column: column + 1, start: 0, end: end - 1440 }] : [first];
-  });
-  const span = (c: Chapter) => [Math.max(0, daysBetween(start, c.start_day)), Math.min(6, c.end_day ? daysBetween(start, c.end_day) : 6)];
-  const strip = lanes([
-    ...[...view.chapters].map((c) => ({ key: c.id, from: span(c)[0], to: span(c)[1], chapter: c, entry: null as Entry | null, task: null as Task | null })),
-    ...shown.filter((e) => e.start_min === null).map((e) => ({ key: e.id, from: daysBetween(start, e.day), to: daysBetween(start, e.day), chapter: null as Chapter | null, entry: e as Entry | null, task: null as Task | null })),
-    ...view.tasks.map((t) => ({ key: t.id, from: daysBetween(start, t.day!), to: daysBetween(start, t.day!), chapter: null as Chapter | null, entry: null as Entry | null, task: t as Task | null })),
-  ], (x) => x.from, (x) => x.to + 1);
+  if (!view || !start || !day) return <Problem text={error} />;
+  const days = daysFrom(start, 7), shown = view.entries.filter((e) => e.status !== "skipped"), { today } = view;
+  const timed: Event[] = [
+    ...shown.filter((e) => e.start_min !== null).map((e) => ({ key: e.id, href: `/entry/?id=${e.id}`, column: daysBetween(start, e.day), start: e.start_min!, end: e.end_min ?? (e.status === "ongoing" && e.day === today && status ? Math.max(status.now_min, e.start_min! + 30) : e.start_min! + 30), title: entryName(e), category: e.category, status: e.status, when: clockRange(e.start_min!, e.end_min) })),
+    ...view.tasks.filter((t) => t.day && t.planned_min !== null).map((t) => ({ key: t.id, href: `/todo/?open=${t.id}`, column: daysBetween(start, t.day!), start: t.planned_min!, end: t.planned_min! + t.estimate_min!, title: t.title, category: t.category ?? "other", status: "planned", when: `to-do, ${clock(t.planned_min!)}` })),
+  ];
+  const loose = [
+    ...shown.filter((e) => e.start_min === null).map((e) => ({ key: e.id, href: `/entry/?id=${e.id}`, day: e.day, title: entryName(e), category: e.category, status: e.status })),
+    ...view.tasks.filter((t) => t.day && t.planned_min === null).map((t) => ({ key: t.id, href: `/todo/?open=${t.id}`, day: t.day!, title: t.title, category: t.category ?? "other", status: "planned" })),
+  ];
+  // The day starts at 6 unless something was logged before that. What ran past midnight carries on in the next column.
+  const from = Math.min(6, ...timed.map((e) => Math.floor(e.start / 180) * 3));
+  const events = timed.flatMap((e) => e.end > 1440 && e.column < 6 && e.end - 1440 > from * 60 ? [e, { ...e, key: `${e.key}+`, column: e.column + 1, start: from * 60, end: e.end - 1440 }] : [e]);
+  const now = days.indexOf(today);
   return <>
     <Problem text={error} />
-    <header className="head"><div><span>{start === mondayOf(view.today) ? "This week" : "Week of"}</span><h1>{dateRange(start, addDays(start, 6))}</h1></div>
-      <div className="head-tools"><ViewTabs here="week" day={day} /><Stepper unit="week" day={day} /></div></header>
-    <WeekReview view={view}/>
-    <section className="panel week" aria-label="Week"><div className="week-inner">
-      <div className="week-days">{days.map((d) => <Link key={d} href={`/?day=${d}`} aria-current={d === view.today ? "date" : undefined}>{weekdayDay(d)}</Link>)}</div>
-      <div className="week-strip" style={{ height: Math.max(0, ...strip.map((s) => s.lane + 1)) * 24 }}>
-        {strip.map(({ item, lane }) => item.task ? <Link key={item.key} href={`/?day=${item.task.day}`} className="span todo" title={`To do: ${item.task.title}`} style={{ top: lane * 24, left: `${(item.from / 7) * 100}%`, width: `calc(${100 / 7}% - 3px)` }}>{item.task.title}</Link> : <Link key={item.key} href={item.chapter ? `/chapter/?id=${item.chapter.id}` : `/entry/?id=${item.entry!.id}`}
-          className={item.chapter ? `span t-${item.chapter.type} ${item.chapter.parent_id ? "inner" : ""}` : `span c-${item.entry!.category} ${item.entry!.status}`}
-          style={{ top: lane * 24, left: `${(item.from / 7) * 100}%`, width: `calc(${((item.to - item.from + 1) / 7) * 100}% - 3px)` }}>
-          {item.chapter ? item.chapter.title : `${entryName(item.entry!)}${item.entry!.distance_km ? ` · ${km(item.entry!.distance_km)}` : ""}`}</Link>)}
-      </div>
-      <div className="week-grid" style={{ height: (24 - from) * HOUR }}>
-        {Array.from({ length: (24 - from) / 3 + 1 }, (_, i) => from + i * 3).map((h) => <div key={h} className="hour" style={{ top: (h - from) * HOUR }}><span>{hourLabel(h)}</span></div>)}
-        <div className="week-columns">{days.map((d, column) => <div key={d} className="week-column" style={{ left: `${(column / 7) * 100}%` }}>
-          {lanes(pieces.filter((p) => p.column === column), (p) => p.start, (p) => Math.max(p.end, p.start + 45)).map(({ item: p, lane, of }) =>
-            <Link key={p.entry.id} href={`/entry/?id=${p.entry.id}`} title={`${entryName(p.entry)}, ${clockRange(p.entry.start_min!, p.entry.end_min)}`} className={`block c-${p.entry.category} ${p.entry.status}`}
-              style={{ top: (p.start / 60 - from) * HOUR, height: Math.max(((p.end - p.start) / 60) * HOUR - 1, 16), left: `${(lane / of) * 100}%`, width: `${100 / of}%` }}><strong>{entryName(p.entry)}</strong></Link>)}
-        </div>)}</div>
-      </div>
-    </div></section>
-    <div className="stats"><Stat value={view.summary.entries} label="entries" /><Stat value={view.summary.logged_days} label="days logged" /><Stat value={hoursText(view.summary.logged_minutes)} label="logged" /><Stat value={view.chapters.length} label={view.chapters.length === 1 ? "chapter" : "chapters"} /></div>
+    <Head title={span(start, addDays(start, 6), today)} lead={`${view.summary.logged_days} of 7 days logged${view.summary.logged_minutes ? `, ${hoursText(view.summary.logged_minutes)} in all` : ""}.`}><ViewTabs here="week" day={day} /></Head>
+    <Rail from={start} days={7} view={view} today={today} step={weekStep("/week/", day)} />
+    {loose.length > 0 && <div className="loose">{days.map((d) => <div key={d}>{loose.filter((x) => x.day === d).map((x) => <Link key={x.key} href={x.href} title={x.title} className={`c-${x.category} ${x.status}`}>{x.title}</Link>)}</div>)}</div>}
+    <section className="wk" aria-label="Week" style={{ height: (24 - from) * HOUR }}>
+      {Array.from({ length: (24 - from) / 3 + 1 }, (_, i) => from + i * 3).map((h) => <div key={h} className="h" style={{ top: (h - from) * HOUR }}><span>{hourLabel(h)}</span></div>)}
+      {days.map((d, column) => <div key={d} className="cell" style={{ left: `${(column / 7) * 100}%` }}>{place(events.filter((e) => e.column === column), from).map(({ event: e, left, width, top, height }) =>
+        <Link key={e.key} href={e.href} title={`${e.title}, ${e.when}`} className={`ev c-${e.category} ${e.status}`} style={{ top, height, left: `calc(${left}% + 2px)`, width: `calc(${width}% - 4px)` }}><strong>{e.title}</strong>{height > 38 && clock(e.start)}</Link>)}</div>)}
+      {now >= 0 && status && status.now_min >= from * 60 && <div className="line-now" style={{ top: (status.now_min / 60 - from) * HOUR, left: `${(now / 7) * 100}%` }} />}
+    </section>
+    <div className="agenda">{days.map((d) => {
+      const list = [...loose.filter((x) => x.day === d).map((x) => ({ ...x, start: null })), ...timed.filter((e) => days[e.column] === d).sort((a, b) => a.start - b.start)];
+      return <section key={d}><Link href={`/?day=${d}`}><small>{weekdayShort(d)}</small><b>{Number(d.slice(8))}</b></Link><ul>{list.map((x) => <li key={x.key}><Link href={x.href}><Kind of={x.category} className={x.status} /><span>{x.title}</span><small>{x.start === null ? "" : clock(x.start)}</small></Link></li>)}
+        {!list.length && <li><small>{d > today ? "Open" : "Nothing logged"}</small></li>}</ul></section>;
+    })}</div>
+    <WeekReview view={view} />
   </>;
 }

@@ -3,10 +3,9 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Dialog } from "@/components/Dialog";
-import { useShell } from "@/components/Shell";
-import { count, EntryList, PersonChip, Problem, Shares, Stat, TripList } from "@/components/Views";
+import { Avatar, ChapterLines, count, Crumb, EntryRows, Head, Mix, People, Problem, Units } from "@/components/Views";
 import { announceChange, api, useApi } from "@/lib/api";
-import { awayText, hoursText, periodName } from "@/lib/time";
+import { awayText, hoursText } from "@/lib/time";
 import type { Person, PersonCard, PersonDetail } from "@/lib/types";
 
 function EditPerson({ person, close }: { person: Person; close: () => void }) {
@@ -19,7 +18,7 @@ function EditPerson({ person, close }: { person: Person; close: () => void }) {
     const other = everyone?.find((c) => c.person.id === id)?.person;
     if (other && window.confirm(`Merge ${person.name} into ${other.name}? Every entry with ${person.name} will say ${other.name}. This can’t be undone.`)) run(() => api(`/people/${person.id}/merge`, "POST", { into: id }));
   };
-  return <Dialog title="Edit person" close={close} action={<button type="button" className="primary" disabled={!form.name.trim()} onClick={() => run(() => api(`/people/${person.id}`, "PATCH", form))}>Save</button>}>
+  return <Dialog title="Edit person" close={close} action={<button type="button" className="btn solid" disabled={!form.name.trim()} onClick={() => run(() => api(`/people/${person.id}`, "PATCH", form))}>Save</button>}>
     {error && <p className="notice" role="alert">{error}</p>}
     <div className="fields">
       <div className="field"><span>Name</span><input aria-label="Name" value={form.name} maxLength={80} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
@@ -32,28 +31,24 @@ function EditPerson({ person, close }: { person: Person; close: () => void }) {
 
 export default function PersonPage() {
   const id = useSearchParams().get("id");
-  const { kind } = useShell();
   const [editing, setEditing] = useState(false);
   const { data, error } = useApi<PersonDetail>(id ? `/people/${encodeURIComponent(id)}` : null);
   if (!data) return <Problem text={error ?? (id ? undefined : "Nobody by that name is in your log.")} />;
-  const { person, months } = data, most = Math.max(1, ...months.map(([, n]) => n));
+  const { person, today } = data;
+  const facts = [person.relation, [data.minutes > 0 && `${hoursText(data.minutes)} together`, data.times > 0 && count(data.times, "time"), data.trip_days > 0 && count(data.trip_days, "trip day")].filter(Boolean).join(", "), data.last_day && `Last seen ${awayText(data.last_day, today)}`].filter(Boolean);
+  const spent = data.entries.reduce<Record<string, number>>((sum, e) => ({ ...sum, [e.category]: (sum[e.category] ?? 0) + (e.minutes ?? 0) }), {});
   return <>
-    <p className="crumbs"><Link href="/people/">All people</Link></p>
-    <header className="head"><div><h1>{person.name}</h1><span>{[person.relation, data.last_day && `last seen ${awayText(data.last_day, data.today)}`].filter(Boolean).join(" · ")}</span></div>
-      <div className="head-tools"><button className="button" onClick={() => setEditing(true)}>Edit or merge</button></div></header>
-    <div className="stats">{data.times > 0 || !data.trips ? <Stat value={data.times} label={data.times === 1 ? "time together" : "times together"} /> : <Stat value={data.trips} label={data.trips === 1 ? "trip together" : "trips together"} />}
-      {data.minutes > 0 || !data.trips ? <Stat value={data.minutes ? hoursText(data.minutes) : "–"} label="together" /> : <Stat value={data.trip_days} label={data.trip_days === 1 ? "day on trips" : "days on trips"} />}<Stat value={data.first_day?.slice(0, 4) ?? "–"} label="first logged" /><Stat value={data.last_day ? awayText(data.last_day, data.today) : "–"} label="last time" /></div>
-    <div className="columns">
-      <div className="stack">
-        <TripList chapters={data.chapters} title={data.trips ? `Trips together · ${count(data.trip_days, "day")}` : "Chapters together"} />
-        {data.entries.length > 0 && <section className="panel"><h2>Times together, by month</h2><div className="bars low" role="img" aria-label={months.map(([m, n]) => `${periodName(m)} ${n}`).join(", ")}>{months.map(([m, n]) => <div key={m}><small>{n || ""}</small><i style={{ height: `${(n / most) * 100}%` }} /><small>{periodName(m)}</small></div>)}</div></section>}
-        {data.entries.length > 0 && <EntryList entries={data.entries} few={15} />}
-      </div>
+    <Crumb href="/people/">People</Crumb>
+    <Head icon={<Avatar name={person.name} />} title={person.name} lead={facts.length ? `${facts.join(". ")}.` : undefined}><button className="btn" onClick={() => setEditing(true)}>Edit or merge</button></Head>
+    {data.entries.length > 0 && <><h2>Every time together</h2><Units entries={data.entries} today={today} label="Times together" /></>}
+    <div className="cols">
+      <div>{data.entries.length ? <EntryRows entries={data.entries} today={today} /> : <p className="dim">Nothing logged together yet. Mention {person.name} in an entry and it will show here.</p>}</div>
       <aside>
-        {person.note && <section className="panel"><h2>Note</h2><p className="prose">{person.note}</p></section>}
-        {data.together.length > 0 && <section className="panel"><h2>What you do together</h2><Shares rows={data.together.map(([key, value]) => ({ key, name: kind(key), value }))} show={(n) => `${n}`} /></section>}
-        {data.also.length > 0 && <section className="panel"><h2>Usually also there</h2><div className="row">{data.also.map(([name, n]) => <PersonChip key={name} name={name} count={n} />)}</div></section>}
-        {data.places.length > 0 && <section className="panel"><h2>Places together</h2>{data.places.map(([name, n]) => <Link className="line" key={name} href={`/search/?q=${encodeURIComponent(`${person.name} at ${name}`)}`}><span>{name}</span><small>{n}</small></Link>)}</section>}
+        {person.note && <section><h2>Note</h2><p className="prose">{person.note}</p></section>}
+        {data.chapters.length > 0 && <section><h2>Trips{data.trip_days > 0 && <small> {count(data.trip_days, "day")}</small>}</h2><ChapterLines chapters={data.chapters} today={today} /></section>}
+        {Object.values(spent).some(Boolean) && <section><h2>What you do together</h2><Mix minutes={spent} /></section>}
+        {data.places.length > 0 && <section><h2>Places</h2><div className="mini">{data.places.map(([name, n]) => <Link key={name} href={`/search/?q=${encodeURIComponent(`${person.name} at ${name}`)}`}><span>{name}</span><small>{count(n, "time")}</small></Link>)}</div></section>}
+        {data.also.length > 0 && <section><h2>Usually also there</h2><People names={data.also} /></section>}
       </aside>
     </div>
     {editing && <EditPerson person={person} close={() => setEditing(false)} />}

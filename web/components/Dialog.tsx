@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useRef } from "react";
 
-/** A native modal: full screen on a phone, centred on a desktop. Escape and Cancel both ask to close. */
-export function Dialog({ title, close, action, children }: { title: string; close: () => void; action: React.ReactNode; children: React.ReactNode }) {
+/** A native modal: full screen on a phone with its buttons on top, where the keyboard can't cover them. */
+export function Dialog({ title, heading = true, hint, close, action, children }: { title: string; heading?: boolean; hint?: React.ReactNode; close: () => void; action?: React.ReactNode; children: React.ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -11,8 +11,8 @@ export function Dialog({ title, close, action, children }: { title: string; clos
   }, []);
   return (
     <dialog ref={ref} aria-label={title} onCancel={(e) => { e.preventDefault(); close(); }}>
-      <header><button type="button" className="cancel" onClick={close}>Cancel</button><strong>{title}</strong>{action}</header>
-      <div className="dialog-body">{children}</div>
+      <div className="dialog-body">{heading && <h2 className="dialog-title">{title}</h2>}{children}</div>
+      <footer><small>{hint}</small><button type="button" className="btn" onClick={close}>{action ? "Cancel" : "Done"}</button>{action}</footer>
     </dialog>
   );
 }

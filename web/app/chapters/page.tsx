@@ -3,47 +3,40 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ChapterForm } from "@/components/ChapterForm";
-import { Problem } from "@/components/Views";
+import { Choice, Head, Problem } from "@/components/Views";
 import { useApi } from "@/lib/api";
-import { dateRange, daysBetween, progress } from "@/lib/time";
-import { CHAPTER_TYPES, type ChapterCard, type ChapterType } from "@/lib/types";
+import { awayText, daysBetween, daysInMonth, progress, span } from "@/lib/time";
+import { CHAPTER_TYPES, type Chapter, type ChapterCard, type ChapterType } from "@/lib/types";
 
-const FILTERS: [string, ChapterType[]][] = [["All", ["trip", "home", "project", "habit"]], ["Trips", ["trip"]], ["Home visits", ["home"]], ["Projects & habits", ["project", "habit"]]];
-
-const facts = ({ chapter, summary, children }: ChapterCard) => [
-  dateRange(chapter.start_day, chapter.end_day), chapter.people.length && `with ${chapter.people.join(", ")}`, `${summary.entries} ${summary.entries === 1 ? "entry" : "entries"}`,
-  children.length && `${children.length} inside`,
-].filter(Boolean).join(" · ");
+const FILTERS: Record<string, ChapterType[]> = { all: ["trip", "home", "project", "habit"], trips: ["trip"], home: ["home"], habits: ["project", "habit"] };
+/** How far through its year a day is, along twelve equal months. */
+const along = (day: string) => { const [, month, date] = day.split("-").map(Number); return ((month - 1 + (date - 1) / daysInMonth(day.slice(0, 7))) / 12) * 100; };
 
 export default function Chapters() {
   const router = useRouter();
-  const [filter, setFilter] = useState(0);
+  const [filter, setFilter] = useState("all");
   const [adding, setAdding] = useState(false);
   const { data, error } = useApi<{ today: string; chapters: ChapterCard[] }>("/chapters");
   if (!data) return <Problem text={error} />;
-  const { today } = data;
-  const shown = data.chapters.filter((c) => FILTERS[filter][1].includes(c.chapter.type) && !c.chapter.parent_id);
-  const now = shown.filter((c) => c.chapter.start_day <= today && (!c.chapter.end_day || c.chapter.end_day >= today));
-  const coming = shown.filter((c) => c.chapter.start_day > today).reverse();
-  const past = shown.filter((c) => c.chapter.end_day && c.chapter.end_day < today);
-  const years = [...new Set(past.map((c) => c.chapter.end_day!.slice(0, 4)))];
+  const { today } = data, shown = data.chapters.map((c) => c.chapter).filter((c) => FILTERS[filter].includes(c.type) && !c.parent_id);
+  const now = shown.filter((c) => c.start_day <= today && (!c.end_day || c.end_day >= today)), ahead = shown.filter((c) => c.start_day > today).reverse(), past = shown.filter((c) => c.end_day && c.end_day < today);
+  const years = [...new Set(past.map((c) => c.start_day.slice(0, 4)))].sort().reverse();
+  const about = (c: Chapter) => `${span(c.start_day, c.end_day, today)}${c.people.length ? `, with ${c.people.join(" and ")}` : ""}`;
   return <>
     <Problem text={error} />
-    <header className="head"><div><h1>Chapters</h1><p className="lead">A chapter is any stretch of days: a trip, a stay at home, a training plan. What you log during it is filed inside.</p></div>
-      <div className="head-tools"><button className="primary" onClick={() => setAdding(true)}>New chapter</button></div></header>
-    <div className="row">{FILTERS.map(([name], i) => <button key={name} className="chip" aria-pressed={filter === i} onClick={() => setFilter(i)}>{name}</button>)}</div>
-    {!data.chapters.length && <section className="panel empty"><strong>No chapters yet</strong><p>Start with a trip you remember, or your current training plan. Rough dates are fine.</p></section>}
-    {now.length > 0 && <section><h2 className="eyebrow">Happening now · {now.length}</h2><div className="cards">{now.map((card) => {
-      const { chapter: c } = card, total = c.end_day ? daysBetween(c.start_day, c.end_day) + 1 : 0, note = progress(c, today);
-      return <Link key={c.id} href={`/chapter/?id=${c.id}`} className={`inside t-${c.type}`}><small>{CHAPTER_TYPES[c.type]}</small><strong>{c.title}</strong><span>{facts(card)}</span>
-        {total > 0 && <div className="bar"><i style={{ width: `${Math.min(100, ((daysBetween(c.start_day, today) + 1) / total) * 100)}%` }} /></div>}<span>{note[0].toUpperCase() + note.slice(1)}</span></Link>;
+    <Head title="Chapters" lead="A chapter is a stretch of days, like a trip, a stay at home or a training plan. What you log in those days is filed inside."><button className="btn solid" onClick={() => setAdding(true)}>New chapter</button></Head>
+    <Choice label="Show" className="keep" value={filter} change={setFilter} options={[["all", "All"], ["trips", "Trips"], ["home", "Home visits"], ["habits", "Projects, habits"]]} />
+    {now.length > 0 && <section><h2>Now</h2><div className="nowc">{now.map((c) => {
+      const length = c.end_day ? daysBetween(c.start_day, c.end_day) + 1 : 0, gone = daysBetween(c.start_day, today) + 1, week = length > 21 ? 7 : 1, parts = Math.ceil(length / week);
+      return <Link key={c.id} className={`t-${c.type}`} href={`/chapter/?id=${c.id}`}><small>{CHAPTER_TYPES[c.type]}, {progress(c, today)}</small><strong>{c.title}</strong><small>{about(c)}</small>
+        {parts > 60 ? <span className="prog whole"><i style={{ width: `${(gone / length) * 100}%` }} /></span> : parts > 0 && <span className="prog">{Array.from({ length: parts }, (_, i) => <i key={i} className={i < Math.ceil(gone / week) ? "on" : ""} />)}</span>}</Link>;
     })}</div></section>}
-    {coming.length > 0 && <section><h2 className="eyebrow">Coming up · {coming.length}</h2>{coming.map((card) => { const n = daysBetween(today, card.chapter.start_day); return <Link key={card.chapter.id} href={`/chapter/?id=${card.chapter.id}`} className="panel coming"><strong>{card.chapter.title}</strong><small>{dateRange(card.chapter.start_day, card.chapter.end_day)} · starts in {n} {n === 1 ? "day" : "days"}</small></Link>; })}</section>}
-    {years.map((year) => <section key={year}><h2 className="eyebrow">{year}</h2><div className="panel list">{past.filter((c) => c.chapter.end_day!.startsWith(year)).map((card) => {
-      const { chapter: c } = card, from = Math.max(0, daysBetween(`${year}-01-01`, c.start_day)), to = daysBetween(`${year}-01-01`, c.end_day!) + 1;
-      return <Link key={c.id} href={`/chapter/?id=${c.id}`}><div><strong>{c.title}</strong><small>{CHAPTER_TYPES[c.type]} · {facts(card)}</small></div><div className={`year-bar t-${c.type}`} aria-hidden="true"><i style={{ left: `${(from / 366) * 100}%`, width: `max(10px, ${((to - from) / 366) * 100}%)` }} /></div></Link>;
-    })}</div></section>)}
-    {past.length > 0 && <p className="hint">Each bar shows where the chapter sits in its year, January to December.</p>}
+    {ahead.length > 0 && <section><h2>Ahead</h2><div className="mini">{ahead.map((c) => <Link key={c.id} href={`/chapter/?id=${c.id}`}><span>{c.title} <small>{about(c)}</small></span><small>{awayText(c.start_day, today)}</small></Link>)}</div></section>}
+    {years.map((year) => <section key={year}><div className="ax hd"><h2>{year}</h2><span className="mm" aria-hidden="true">{[..."JFMAMJJASOND"].map((m, i) => <span key={i}>{m}</span>)}</span></div>{past.filter((c) => c.start_day.startsWith(year)).map((c) => {
+      const from = along(c.start_day), to = c.end_day!.startsWith(year) ? along(c.end_day!) + .3 : 100;
+      return <Link key={c.id} className={`ax t-${c.type}`} href={`/chapter/?id=${c.id}`}><span><strong>{c.title}</strong><small>{CHAPTER_TYPES[c.type]}, {span(c.start_day, c.end_day, `${year}-01-01`)}</small></span><span className="tr" aria-hidden="true"><i style={{ left: `${from}%`, width: `${Math.max(0, to - from)}%` }} /></span></Link>;
+    })}</section>)}
+    {!shown.length && <p className="dim">{data.chapters.length ? "None yet." : "No chapters yet. Start with a trip you remember, or your current training plan. Rough dates are fine."}</p>}
     {adding && <ChapterForm today={today} close={() => setAdding(false)} done={(id) => router.push(`/chapter/?id=${id}`)} />}
   </>;
 }

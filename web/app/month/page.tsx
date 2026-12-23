@@ -1,48 +1,42 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Problem, Stepper, ViewTabs } from "@/components/Views";
+import { Icon } from "@/components/Icon";
+import { useShell } from "@/components/Shell";
+import { Bands, bands, count, Head, Problem, ViewTabs } from "@/components/Views";
 import { useApi } from "@/lib/api";
-import { lanes } from "@/lib/lanes";
-import { addDays, addMonths, daysBetween, entryName, isDay, km, mondayOf, monthName, monthStart } from "@/lib/time";
-import type { AppStatus, RangeView } from "@/lib/types";
+import { addDays, addMonths, daysBetween, daysFrom, isDay, km, mondayOf, monthName, monthStart } from "@/lib/time";
+import type { RangeView } from "@/lib/types";
 
 export default function Month() {
-  const asked = useSearchParams().get("day");
-  const { data: status, error: offline } = useApi<AppStatus>("/status");
-  const day = isDay(asked) ? asked : status?.today;
-  const first = day && monthStart(day);
-  const from = first && mondayOf(first);
-  const to = first && addDays(mondayOf(addDays(addMonths(first, 1), -1)), 6);
+  const asked = useSearchParams().get("day"), { status } = useShell();
+  const day = isDay(asked) ? asked : status?.today, first = day && monthStart(day);
+  const from = first && mondayOf(first), to = first && addDays(mondayOf(addDays(addMonths(first, 1), -1)), 6);
   const { data: view, error } = useApi<RangeView>(from ? `/range?start=${from}&end=${to}` : null);
-  if (!view || !day || !first || !from || !to) return <Problem text={error ?? offline} />;
-  const weeks = Array.from({ length: (daysBetween(from, to) + 1) / 7 }, (_, i) => addDays(from, i * 7));
-  const shown = view.entries.filter((e) => e.status !== "skipped");
-  const count = shown.filter((e) => e.day.slice(0, 7) === first.slice(0, 7)).length;
+  if (!view || !day || !first || !from || !to) return <Problem text={error} />;
+  const weeks = Array.from({ length: (daysBetween(from, to) + 1) / 7 }, (_, i) => addDays(from, i * 7)), month = first.slice(0, 7), next = addMonths(first, 1);
+  const shown = view.entries.filter((e) => e.status !== "skipped"), done = shown.filter((e) => e.status === "happened" && e.day.startsWith(month)).length;
+  const trips = view.chapters.filter((c) => !c.parent_id && (c.type === "trip" || c.type === "home"));
+  const along = view.chapters.filter((c) => (c.type === "project" || c.type === "habit") && c.start_day < next && (!c.end_day || c.end_day >= first));
   return <>
     <Problem text={error} />
-    <header className="head"><div><span>{count} {count === 1 ? "entry" : "entries"}</span><h1>{monthName(first)}</h1></div>
-      <div className="head-tools"><ViewTabs here="month" day={day} /><Stepper unit="month" day={day} /></div></header>
-    <section className="panel month" aria-label="Month">
-      <div className="month-names">{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((n) => <span key={n}>{n}</span>)}</div>
+    <Head title={monthName(first)} lead={<>{count(done, "entry", "entries")}.{along.length > 0 && <> Running all along: {along.map((c, i) => <span key={c.id}>{i > 0 && ", "}<Link className="text" href={`/chapter/?id=${c.id}`}>{c.title}</Link></span>)}.</>}</>}>
+      <Link className="btn" href={`/month/?day=${addMonths(day, -1)}`} aria-label="Previous month"><Icon name="back" size={16} /></Link><Link className="btn" href={`/month/?day=${next}`} aria-label="Next month"><Icon name="forward" size={16} /></Link><ViewTabs here="month" day={day} /></Head>
+    <section className="cal" aria-label="Month">
+      <div className="names">{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((n) => <span key={n}>{n}</span>)}</div>
       {weeks.map((week) => {
-        const end = addDays(week, 6);
-        const running = lanes(view.chapters.filter((c) => c.start_day <= end && (!c.end_day || c.end_day >= week)).map((c) => ({
-          c, from: Math.max(0, daysBetween(week, c.start_day)), to: c.end_day ? Math.min(6, daysBetween(week, c.end_day)) : 6,
-        })), (x) => x.from, (x) => x.to + 1);
-        const height = Math.max(0, ...running.map((r) => r.lane + 1)) * 18;
-        return <div className="month-week" key={week}>
-          <div className="month-bars" style={{ height }}>{running.map(({ item: { c, from: a, to: b }, lane }) => <Link key={c.id} href={`/chapter/?id=${c.id}`} title={c.title}
-            className={`span t-${c.type} ${c.parent_id ? "inner" : ""}`} style={{ top: lane * 18, left: `${(a / 7) * 100}%`, width: `calc(${((b - a + 1) / 7) * 100}% - 2px)` }}>{c.title}</Link>)}</div>
-          {Array.from({ length: 7 }, (_, i) => addDays(week, i)).map((d) => {
-            const list = shown.filter((e) => e.day === d);
-            return <Link key={d} href={`/?day=${d}`} className={`month-day ${d.slice(0, 7) === first.slice(0, 7) ? "" : "outside"}`} aria-label={`${d}, ${list.length} entries`}>
-              <b className={d === view.today ? "today" : ""}>{Number(d.slice(8))}</b><div style={{ height }} />
-              {view.tasks.filter((t) => t.day === d).slice(0, 2).map((t) => <span key={t.id} className="mini todo">{t.title}</span>)}
-              {list.slice(0, 3).map((e) => <span key={e.id} className={`mini c-${e.category} ${e.status}`}>{e.activity === "run" && e.distance_km ? <><i>Run </i>{km(e.distance_km)}</> : entryName(e)}</span>)}
-              {list.length > 3 && <small>+{list.length - 3}<i> more</i></small>}
-            </Link>;
+        const lines = Math.max(0, ...bands(trips, week, 7).map((b) => b.row + 1));
+        return <div className="wkrow" key={week}>
+          {daysFrom(week, 7).map((d) => {
+            const list = [...shown.filter((e) => e.day === d).map((e) => ({ id: e.id, category: e.category, status: e.status as string, title: e.activity === "run" && e.distance_km ? `Run ${km(e.distance_km)}` : e.title })),
+              ...view.tasks.filter((t) => t.day === d).map((t) => ({ id: t.id, category: t.category ?? "other", status: "planned", title: t.title }))];
+            const spent = Object.entries(view.days[d] ?? {});
+            return <Link key={d} href={`/?day=${d}`} className={`dy ${d === view.today ? "today" : ""} ${d.startsWith(month) ? "" : "outside"}`} aria-label={`${d}, ${count(list.length, "item")}`}>
+              <b>{Number(d.slice(8))}</b>{lines > 0 && <span className="room" style={{ height: lines * 25 }} />}
+              {list.slice(0, 3).map((x) => <span key={x.id} className={`ln c-${x.category} ${x.status}`}><i /><span>{x.title}</span></span>)}{list.length > 3 && <small>{list.length - 3} more</small>}
+              <span className="fill">{spent.length ? spent.map(([key, m]) => <i key={key} className={`c-${key}`} style={{ width: `${Math.min(100, (m / 300) * 100)}%` }} />) : list.length > 0 && <i className="some" />}</span></Link>;
           })}
+          <Bands chapters={trips} from={week} days={7} top={34} height={25} />
         </div>;
       })}
     </section>

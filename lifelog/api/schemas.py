@@ -144,6 +144,7 @@ class RangeOut(View):
     chapters: list[ChapterOut]
     tasks: list[TaskOut]
     summary: SummaryOut
+    days: dict[date, dict[str, int]]
 
 
 class EntryDetailOut(View):
@@ -207,12 +208,6 @@ class ResultsOut(View):
     last_day: date | None
 
 
-class PeriodOut(View):
-    label: str
-    entries: int
-    minutes: int
-
-
 class PersonTimeOut(View):
     name: str
     times: int
@@ -227,7 +222,7 @@ class YearOut(View):
     end: date
     summary: SummaryOut
     overlap: str
-    periods: list[PeriodOut]
+    days: dict[date, dict[str, int]]
     chapters: list[ChapterOut]
     days_away: int
     new_places: int
@@ -252,12 +247,12 @@ class PersonCardOut(View):
     trip_days: int
     last_day: date | None
     chapters: list[ChapterOut]
+    months: list[tuple[str, int]]
 
 
 class PersonDetailOut(PersonCardOut):
     today: date
     first_day: date | None
-    months: list[tuple[str, int]]
     together: list[tuple[str, int]]
     also: list[tuple[str, int]]
     places: list[tuple[str, int]]
@@ -276,12 +271,15 @@ class PlaceCardOut(View):
     minutes: int
     first_day: date | None
     last_day: date | None
+    category: str | None
+    months: list[tuple[str, int]]
 
 
 class FoodOut(View):
     name: str
     times: int
     last: EntryOut
+    usual: str | None
 
 
 class AtlasOut(View):
@@ -304,6 +302,7 @@ class CategoryOut(View):
     key: str
     name: str
     colour: str
+    icon: str
     words: str
 
 

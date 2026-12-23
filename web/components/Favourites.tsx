@@ -1,78 +1,24 @@
 "use client";
 import { useState } from "react";
-import { api, announceChange, useApi } from "@/lib/api";
-import { entryName } from "@/lib/time";
+import { api } from "@/lib/api";
 import type { Entry, EntryValues } from "@/lib/types";
+import { Dialog } from "./Dialog";
 import { useShell } from "./Shell";
+import { useAct } from "./Views";
 
-export function Pin({ entry }: { entry: Entry }) {
-  const { toast } = useShell();
+/** What to bring along when an entry is logged again from favourites. */
+export function Pin({ entry, close }: { entry: Entry; close: () => void }) {
+  const { toast } = useShell(), act = useAct();
   const [fields, setFields] = useState(entry.reuse ?? []);
   const save = async (reuse: string[] | null) => {
-    try {
-      await api(`/entries/${entry.id}`, "PATCH", { reuse, expected: entry.updated_at });
-      announceChange();
-      toast({ text: reuse ? "Saved favourite" : "Removed favourite" });
-    } catch (e) {
-      toast({ text: (e as Error).message });
-    }
+    if (await act(() => api(`/entries/${entry.id}`, "PATCH", { reuse, expected: entry.updated_at }))) { close(); toast({ text: reuse ? "Saved favourite. It shows when you log." : "Removed from favourites" }); }
   };
-  const choices: [string, string, unknown][] = [
-    ["place", "Place", entry.place],
-    ["people", "People", entry.people.length],
-    ["foods", "Food", entry.foods.length],
-    ["duration", "Duration", entry.minutes],
-    ["time", "Start time", entry.start_min !== null],
-    ["distance", "Distance", entry.distance_km],
-    ["note", "Note", entry.note],
-  ];
-  return (
-    <details className="panel review">
-      <summary>{entry.reuse ? "Manage favourite" : "Pin as favourite"}</summary>
-      <p>Reuse the title, category and activity. Choose any other details to include in the preview.</p>
-      <div className="row">
-        {choices
-          .filter(([, , available]) => available)
-          .map(([id, label]) => (
-            <label key={id} className="chip">
-              <input
-                type="checkbox"
-                checked={fields.includes(id)}
-                onChange={(e) => setFields(e.target.checked ? [...fields, id] : fields.filter((f) => f !== id))}
-              />{" "}
-              {label}
-            </label>
-          ))}
-      </div>
-      <div className="row">
-        <button className="link" onClick={() => save(fields)}>
-          Save favourite
-        </button>
-        {entry.reuse && (
-          <button className="link danger" onClick={() => save(null)}>
-            Unpin
-          </button>
-        )}
-      </div>
-    </details>
-  );
-}
-
-export function Favourites({ day, today }: { day: string; today: string }) {
-  const { log } = useShell();
-  const { data } = useApi<Entry[]>("/favourites");
-  if (!data?.length) return null;
-  return (
-    <div className="row">
-      <small>Favourites</small>
-      {data.map((e) => (
-        <button key={e.id} className={`chip c-${e.category}`} onClick={() => log({ day, template: reuse(e, day, today) })}>
-          <i className={`dot c-${e.category}`} />
-          {entryName(e)}
-        </button>
-      ))}
-    </div>
-  );
+  const choices: [string, string, unknown][] = [["place", "Place", entry.place], ["people", "People", entry.people.length], ["foods", "Food", entry.foods.length], ["duration", "Duration", entry.minutes], ["time", "Start time", entry.start_min !== null], ["distance", "Distance", entry.distance_km], ["note", "Note", entry.note]];
+  return <Dialog title="Favourite" close={close} action={<button type="button" className="btn solid" onClick={() => save(fields)}>Save favourite</button>}>
+    <p>The title and category always come along. Pick anything else that is usually the same.</p>
+    <div className="wrap">{choices.filter(([, , available]) => available).map(([id, label]) => <button type="button" key={id} className="chip" aria-pressed={fields.includes(id)} onClick={() => setFields(fields.includes(id) ? fields.filter((f) => f !== id) : [...fields, id])}>{label}</button>)}</div>
+    {entry.reuse && <button type="button" className="lk bad" onClick={() => save(null)}>Remove from favourites</button>}
+  </Dialog>;
 }
 
 export function reuse(e: Entry, day: string, today: string): EntryValues {

@@ -1,12 +1,14 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { announceChange, api, useApi } from "@/lib/api";
-import { addDays, comingWeekday, dayMonth, dayName, shortDay, toInput, fromInput, clock, nextMonth, daysBetween } from "@/lib/time";
-import type { DayView, Task, TaskList, Todo, Repeat } from "@/lib/types";
-import { useShell } from "./Shell";
 import { useSwipe } from "@/lib/swipe";
-import { duration } from "@/lib/time";
+import { addDays, awayText, clock, comingWeekday, dayMonth, dayName, daysBetween, duration, fromInput, nextMonth, shortDay, toInput, weekdayName } from "@/lib/time";
+import type { DayView, Repeat, Task, TaskList, Todo } from "@/lib/types";
+import { Icon } from "./Icon";
+import { useShell } from "./Shell";
+import { Adder, count, useAct } from "./Views";
 
 /** Today, tomorrow, the weekend, any date, or no day at all. */
 export function DayChoice({ value, today, change }: { value: string | null; today: string; change: (day: string | null) => void }) {
@@ -22,32 +24,32 @@ export function DayChoice({ value, today, change }: { value: string | null; toda
   ].sort(([a], [b]) => (a < b ? -1 : 1));
   const other = value !== null && !quick.some(([day]) => day === value);
   return (
-    <div className="row">
+    <div className="wrap">
       {quick.map(([day, name]) => (
-        <button type="button" className="chip small" key={day} aria-pressed={value === day} onClick={() => change(day)}>
+        <button type="button" className="chip" key={day} aria-pressed={value === day} onClick={() => change(day)}>
           {name}
         </button>
       ))}
-      <label className="chip small pick" data-on={other}>
+      <label className="chip pick" data-on={other}>
         {other ? dayMonth(value) : "Pick a date"}
         <input type="date" aria-label="Pick a day" value={value ?? ""} onChange={(e) => e.target.value && change(e.target.value)} />
       </label>
-      <button type="button" className="chip small" aria-pressed={value === null} onClick={() => change(null)}>
+      <button type="button" className="chip" aria-pressed={value === null} onClick={() => change(null)}>
         No day
       </button>
     </div>
   );
 }
 
-export function ScheduleFields({ value, today, change }: { value: Todo; today: string; change: (v: Partial<Todo>) => void }) {
+export function ScheduleFields({ value, today, change, only }: { value: Todo; today: string; change: (v: Partial<Todo>) => void; only?: "deadline" | "remind" | "repeat" }) {
   const rule = value.repeat;
   return (
     <div className="schedule">
-      <label className="field">
+      {(!only || only === "deadline") && (<><label className="field">
         <span>Deadline</span>
         <input type="date" value={value.deadline ?? ""} onChange={(e) => change({ deadline: e.target.value || null })} />
-      </label>
-      <div className="field">
+      </label></>)}
+      {(!only || only === "remind") && (<><div className="field">
         <span>Remind</span>
         <input
           aria-label="Reminder day"
@@ -69,8 +71,8 @@ export function ScheduleFields({ value, today, change }: { value: Todo; today: s
           }
         />
       </div>
-      <small>{value.reminder_day ? "In-app reminder only. No push notification scheduled." : "No reminder scheduled."}</small>
-      <label className="field">
+      <small>{value.reminder_day ? "In-app reminder only. No push notification scheduled." : "No reminder scheduled."}</small></>)}
+      {(!only || only === "repeat") && (<><label className="field">
         <span>Repeat</span>
         <select
           value={rule?.basis ?? ""}
@@ -112,431 +114,138 @@ export function ScheduleFields({ value, today, change }: { value: Todo; today: s
             ))}
           </select>
         </div>
-      )}
+      )}</>)}
     </div>
   );
 }
 
+const every = ({ every: n, unit, basis }: Repeat) => `${n === 1 ? `every ${unit}` : `every ${n} ${unit}s`}${basis === "completed" ? " after you do it" : ""}`;
+
+/** Tick something off in one go, with a way to say it was yesterday. Returns false when something else has to happen first. */
+function useTick(task: Task, today: string) {
+  const { toast } = useShell(), act = useAct();
+  const left = task.subtasks.filter((s) => !s.done).length;
+  const why = left ? `${count(left, "step")} left on ${task.title}` : task.waiting_for.length ? `${task.title} waits for ${task.waiting_for.join(", ")}` : "";
+  const reopen = () => act(() => api(`/tasks/${task.id}/reopen`, "POST"));
+  const finish = async (day: string) => {
+    if (!(await act(() => api(`/tasks/${task.id}/done`, "POST", { day })))) return;
+    toast({ text: `Done ${awayText(day, today)}: ${task.title}`, undo: reopen, also: day === today ? ["It was yesterday", async () => { if (await reopen()) await finish(addDays(today, -1)); }] : undefined });
+  };
+  return { finish, toggle: () => { if (task.done_day) void reopen(); else if (why) { toast({ text: why }); return false; } else void finish(today); return true; } };
+}
+
+function Tick({ task, toggle }: { task: Task; toggle: () => void }) {
+  return <button className="tick" role="checkbox" aria-checked={!!task.done_day} aria-label={`${task.done_day ? "Not done" : "Done"}: ${task.title}`} onClick={toggle}><Icon name="check" size={14} /></button>;
+}
+
+/** A to-do beside something else: tick it here, change it on its own page. */
+export function TickRow({ task, today, on }: { task: Task; today: string; on: string }) {
+  const { toggle } = useTick(task, today), router = useRouter(), late = !!task.day && task.day < today;
+  const when = late ? `From ${weekdayOr(task.day!, today)}` : task.planned_min !== null ? clock(task.planned_min) : task.day && task.day !== on ? weekdayOr(task.day, today) : task.deadline ? `Due ${dayMonth(task.deadline)}` : "";
+  return <li><Tick task={task} toggle={() => { if (!toggle()) router.push(`/todo/?open=${task.id}`); }} /><Link href={`/todo/?open=${task.id}`}>{task.title}{when && <small className={late ? "late" : ""}>{when}</small>}</Link></li>;
+}
+const weekdayOr = (day: string, today: string) => Math.abs(daysBetween(day, today)) < 7 ? (day === today ? "Today" : weekdayName(day)) : dayMonth(day);
+
 export function Reminders({ data }: { data: TaskList }) {
-  const { toast, status } = useShell();
-  const { today } = data;
+  const { toast, status } = useShell(), act = useAct(), { today } = data;
   useEffect(() => {
     // Refresh only when a reminder comes due. Polling would keep the passcode session alive.
-    const next = data.open
-      .filter((t) => t.reminder_day && !data.due.some((d) => d.id === t.id))
-      .map((t) => daysBetween(today, t.reminder_day!) * 1440 + t.reminder_min!);
+    const next = data.open.filter((t) => t.reminder_day && !data.due.some((d) => d.id === t.id)).map((t) => daysBetween(today, t.reminder_day!) * 1440 + t.reminder_min!);
     if (!next.length || !status) return;
     const timer = setTimeout(announceChange, Math.min(1440, Math.max(1, Math.min(...next) - status.now_min)) * 60000);
     return () => clearTimeout(timer);
   }, [data, status, today]);
   if (!data.due.length) return null;
-  return (
-    <section className="panel review">
-      <h2>Reminders due</h2>
-      <small>In Lifelog only. Push is off.</small>
-      {data.due.map((task) => (
-        <div key={task.id}>
-          <TaskRow task={task} today={today} />
-          <div className="row">
-            <small>Snooze</small>
-            {(
-              [
-                ["Tomorrow", addDays(today, 1)],
-                ["Weekend", comingWeekday(addDays(today, 1), 5)],
-                ["Next month", nextMonth(today)],
-              ] as const
-            ).map(([label, day]) => (
-              <button
-                className="chip small"
-                key={label}
-                onClick={async () => {
-                  const patch = async (on: string) => {
-                    await api(`/tasks/${task.id}`, "PATCH", { reminder_day: on });
-                    announceChange();
-                  };
-                  try {
-                    await patch(day);
-                    toast({ text: `Reminder moved to ${shortDay(day)}`, undo: () => patch(task.reminder_day!) });
-                  } catch (e) {
-                    toast({ text: (e as Error).message });
-                  }
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-      ))}
-    </section>
-  );
-}
-
-function TaskDetails({ task, save }: { task: Task; save: (changes: Partial<Task>) => Promise<boolean> }) {
-  const { status } = useShell();
-  const { data } = useApi<TaskList>("/tasks");
-  const [estimate, setEstimate] = useState(task.estimate_min?.toString() ?? "");
-  const [category, setCategory] = useState(task.category ?? "");
-  const [needs, setNeeds] = useState(task.needs);
-  const [steps, setSteps] = useState(task.subtasks);
-  const [title, setTitle] = useState("");
-  const selected = [...(data?.open ?? []), ...(data?.done ?? [])].filter((t) => needs.includes(t.id));
-  const extra = title.trim() ? { title: title.trim(), done: false } : null;
-  return (
-    <div className="stack task-details">
-      <label>
-        Estimate in minutes <input type="number" min={1} max={1440} value={estimate} onChange={(e) => setEstimate(e.target.value)} />
-      </label>
-      <label>
-        Task category{" "}
-        <select value={category} onChange={(e) => setCategory(e.target.value)}>
-          <option value="">Uncategorised</option>
-          {status?.categories.map((c) => (
-            <option key={c.key} value={c.key}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {task.planned_min !== null && <small>Changing the estimate or day releases this time slot.</small>}
-      <div>
-        <b>Subtasks</b>
-        {steps.map((s, i) => (
-          <div className="row" key={i}>
-            <label>
-              <input
-                type="checkbox"
-                checked={s.done}
-                onChange={() => setSteps(steps.map((v, j) => (i === j ? { ...v, done: !v.done } : v)))}
-              />{" "}
-              {s.title}
-            </label>
-            <button className="link" aria-label={`Remove ${s.title}`} onClick={() => setSteps(steps.filter((_, j) => i !== j))}>
-              Remove
-            </button>
-          </div>
-        ))}
-        <div className="row">
-          <input
-            placeholder="New subtask"
-            aria-label="New subtask"
-            value={title}
-            maxLength={160}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-          <button
-            className="link"
-            disabled={!extra}
-            onClick={() => {
-              if (extra) setSteps([...steps, extra]);
-              setTitle("");
-            }}
-          >
-            Add step
-          </button>
-        </div>
-      </div>
-      <div>
-        <label>
-          Depends on{" "}
-          <select
-            value=""
-            onChange={(e) => {
-              if (e.target.value) setNeeds([...needs, e.target.value]);
-            }}
-          >
-            <option value="">Choose a to-do</option>
-            {data?.open
-              .filter((t) => t.id !== task.id && !needs.includes(t.id) && !t.someday)
-              .map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.title}
-                  {t.day ? ` · ${shortDay(t.day)}` : ""}
-                </option>
-              ))}
-          </select>
-        </label>
-        {selected.map((t) => (
-          <div key={t.id} className="row">
-            {t.title} {t.done_day ? "✓" : ""}
-            <button className="link" onClick={() => setNeeds(needs.filter((id) => id !== t.id))}>
-              Unlink
-            </button>
-          </div>
-        ))}
-      </div>
-      <button
-        className="button"
-        onClick={async () => {
-          const subtasks = extra ? [...steps, extra] : steps;
-          if (await save({ estimate_min: estimate ? Number(estimate) : null, category: category || null, needs, subtasks })) {
-            setTitle("");
-            setSteps(subtasks);
-          }
-        }}
-      >
-        Save task details
-      </button>
-    </div>
-  );
-}
-
-export function TaskRow({ task, today, showDay = true }: { task: Task; today: string; showDay?: boolean }) {
-  const { toast, kind } = useShell();
-  const [open, setOpen] = useState(false);
-  const [complete, setComplete] = useState(false);
-  const [date, setDate] = useState(today);
-  const [schedule, setSchedule] = useState<Todo>(task);
-  const [title, setTitle] = useState(task.title);
-  const [note, setNote] = useState(task.note);
-  const remaining = task.subtasks.filter((s) => !s.done).length;
-  const blocked = !!(task.waiting_for.length || remaining || task.someday);
-  const toggle = () => {
-    setComplete(false);
-    setOpen(true);
-    setSchedule(task);
-  };
-  const swipe = useSwipe(toggle, () => {
-    if (blocked) toggle();
-    else {
-      setComplete(true);
-      setOpen(false);
-    }
+  const move = (task: Task, day: string) => act(async () => {
+    await api(`/tasks/${task.id}`, "PATCH", { reminder_day: day });
+    toast({ text: `Reminder moved to ${shortDay(day)}`, undo: () => act(() => api(`/tasks/${task.id}`, "PATCH", { reminder_day: task.reminder_day })) });
   });
-  const late = !!task.day && task.day < today && !task.done_day;
-  const act = async (work: () => Promise<unknown>) => {
-    try {
-      await work();
-      announceChange();
-      return true;
-    } catch (e) {
-      toast({ text: (e as Error).message });
-      return false;
-    }
-  };
-  const patch = (body: Partial<Task>) => act(() => api(`/tasks/${task.id}`, "PATCH", body));
-  const tick = async (day: string) => {
-    if (task.done_day) {
-      await act(() => api(`/tasks/${task.id}/reopen`, "POST"));
-      return;
-    }
-    if (await act(() => api(`/tasks/${task.id}/done`, "POST", { day })))
-      toast({
-        text: `Done: ${task.title} · ${shortDay(day)}`,
-        undo: async () => {
-          await api(`/tasks/${task.id}/reopen`, "POST");
-          announceChange();
-        },
-      });
+  return <section className="due"><h2>Reminders due</h2><ul className="todo">{data.due.map((task) => <div key={task.id}><TickRow task={task} today={today} on={today} />
+    <div className="wrap"><small>Remind me</small>{([["Tomorrow", addDays(today, 1)], ["Weekend", comingWeekday(addDays(today, 1), 5)], ["Next month", nextMonth(today)]] as const).map(([label, day]) => <button className="chip" key={label} onClick={() => move(task, day)}>{label}</button>)}</div></div>)}</ul></section>;
+}
+
+const LENGTHS = [15, 30, 45, 60, 90, 120];
+export function Lengths({ value, change }: { value: number | null; change: (minutes: number | null) => void }) {
+  const [other, setOther] = useState(value !== null && !LENGTHS.includes(value));
+  return <div className="wrap">{LENGTHS.map((m) => <button type="button" className="chip" key={m} aria-pressed={value === m} onClick={() => { setOther(false); change(value === m ? null : m); }}>{duration(m)}</button>)}
+    {other ? <label className="minutes"><input key={value} aria-label="Estimate in minutes" type="number" inputMode="numeric" min={1} max={1440} defaultValue={value ?? ""} autoFocus={value === null} onBlur={(e) => { const n = Number(e.target.value); if (e.target.validity.valid && (n || null) !== value) change(n || null); }} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} /> min</label>
+      : <button type="button" className="chip off" onClick={() => setOther(true)}>Other</button>}</div>;
+}
+
+type Part = "deadline" | "remind" | "repeat" | "category" | "needs" | "note" | "steps";
+function TaskEdit({ task, today, patch, finish, close }: { task: Task; today: string; patch: (changes: Partial<Task>) => Promise<boolean>; finish: (day: string) => void; close: () => void }) {
+  const { toast, status, kind } = useShell(), act = useAct();
+  const { data } = useApi<TaskList>("/tasks");
+  const [part, setPart] = useState<Part | null>(null);
+  const [title, setTitle] = useState(task.title), [note, setNote] = useState(task.note), [step, setStep] = useState("");
+  const [schedule, setSchedule] = useState<Todo>(task);
+  const pick = (next: Part) => { setSchedule(task); setPart(part === next ? null : next); };
+  const others = [...(data?.open ?? []), ...(data?.done ?? [])], needed = others.filter((t) => task.needs.includes(t.id));
+  const chips: [Part, string, string | null][] = [
+    ["deadline", "Deadline", task.deadline ? dayMonth(task.deadline) : null], ["remind", "Reminder", task.reminder_day ? `${dayMonth(task.reminder_day)}, ${clock(task.reminder_min!)}` : null],
+    ["repeat", "Repeat", task.repeat ? every(task.repeat) : null], ["category", "Category", task.category ? kind(task.category) : null], ["needs", "Waits for", needed.map((t) => t.title).join(", ") || null], ["note", "Note", task.note.split("\n")[0] || null],
+    ...(task.subtasks.length ? [] : [["steps", "Steps", null] as [Part, string, null]]),
+  ];
+  // Someday means no dates at all, so moving there drops them. Undo brings them back.
+  const dates = [task.deadline && "deadline", task.reminder_day && "reminder", task.repeat && "repeat"].filter(Boolean).join(" and ");
+  const move = async (changes: Partial<Task>, text: string) => {
+    if (!(await patch(changes))) return;
+    close();
+    const { day, someday, deadline, reminder_day, reminder_min, repeat } = task;
+    toast({ text, undo: () => patch({ day, someday, deadline, reminder_day, reminder_min, repeat }) });
   };
   const remove = async () => {
-    if (await act(() => api(`/tasks/${task.id}`, "DELETE")))
-      toast({
-        text: `Deleted ${task.title}`,
-        undo: async () => {
-          await api("/tasks", "POST", [task]);
-          announceChange();
-        },
-      });
+    if (await act(() => api(`/tasks/${task.id}`, "DELETE"))) toast({ text: `Deleted ${task.title}`, undo: () => act(() => api("/tasks", "POST", [task])) });
   };
-  return (
-    <div className={`task ${task.done_day ? "done" : ""}`} {...(!task.done_day ? swipe : {})}>
-      <button
-        className="tick"
-        role="checkbox"
-        aria-checked={!!task.done_day}
-        aria-label={task.done_day ? `Not done: ${task.title}` : `Done: ${task.title}`}
-        onClick={() => (task.done_day ? tick(today) : blocked ? toggle() : setComplete(!complete))}
-      />
-      {task.done_day ? (
-        <Link className="what" href={task.entry_id ? `/entry/?id=${task.entry_id}` : `/?day=${task.done_day}`}>
-          <span>{task.title}</span>
-          <small>{shortDay(task.done_day)}</small>
-        </Link>
-      ) : (
-        <button
-          className="what"
-          aria-expanded={open}
-          onClick={() => {
-            setOpen(!open);
-            setSchedule(task);
-          }}
-        >
-          <span>{task.title}</span>
-          {(task.category || task.estimate_min || task.subtasks.length > 0) && (
-            <small>
-              {[
-                task.planned_min !== null && clock(task.planned_min),
-                task.estimate_min && duration(task.estimate_min),
-                task.category && kind(task.category),
-                task.subtasks.length > 0 && `${task.subtasks.length - remaining}/${task.subtasks.length} steps`,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </small>
-          )}
-          {!!task.waiting_for.length && <small>Waiting for {task.waiting_for.join(", ")}</small>}
-          <small className={late ? "bad" : ""}>
-            {late
-              ? `from ${shortDay(task.day!)}`
-              : showDay
-                ? task.day
-                  ? `${dayName(task.day, today)}, ${dayMonth(task.day)}`
-                  : task.someday
-                    ? "Someday"
-                    : "Set a day"
-                : task.note.split("\n")[0]}
-          </small>
-          {task.deadline && <small className={task.deadline < today ? "bad" : ""}>Deadline {shortDay(task.deadline)}</small>}
-          {task.reminder_day && (
-            <small>
-              In app · {shortDay(task.reminder_day)} at {clock(task.reminder_min!)}
-            </small>
-          )}
-          {task.repeat && (
-            <small>
-              Every {task.repeat.every} {task.repeat.unit}
-              {task.repeat.every === 1 ? "" : "s"}
-              {task.repeat.basis === "completed" ? " after completion" : ""}
-            </small>
-          )}
-        </button>
-      )}
-      {complete && !task.done_day && !blocked && (
-        <div className="task-edit">
-          <div className="row">
-            <button className="chip" onClick={() => tick(today)}>
-              Done today
-            </button>
-            <button className="chip" onClick={() => tick(addDays(today, -1))}>
-              Done yesterday
-            </button>
-            <input type="date" max={today} aria-label="Completion date" value={date} onChange={(e) => setDate(e.target.value)} />
-            <button className="link" disabled={!date || date > today} onClick={() => tick(date)}>
-              Done on this date
-            </button>
-          </div>
-        </div>
-      )}
-      {open && !task.done_day && (
-        <div className="task-edit">
-          <button
-            className="link"
-            onClick={async () => {
-              if (await patch({ someday: !task.someday, day: null })) {
-                setOpen(false);
-                toast({ text: task.someday ? "Moved to undated tasks" : "Moved to Someday" });
-              }
-            }}
-          >
-            {task.someday ? "Move to active tasks" : "Move to Someday"}
-          </button>
-          {!task.someday && (
-            <DayChoice
-              value={task.day}
-              today={today}
-              change={async (day) => {
-                if (await patch({ day })) {
-                  setOpen(false);
-                  toast({
-                    text: day ? `${task.title}: ${dayName(day, today)}, ${dayMonth(day)}` : `${task.title} is back on the list`,
-                    undo: async () => {
-                      await patch({ day: task.day });
-                    },
-                  });
-                }
-              }}
-            />
-          )}
-          <input
-            aria-label="To-do"
-            value={title}
-            maxLength={160}
-            onChange={(e) => setTitle(e.target.value)}
-            onBlur={() => (title.trim() ? title !== task.title && patch({ title }) : setTitle(task.title))}
-          />
-          <textarea
-            aria-label="Note"
-            rows={2}
-            maxLength={2000}
-            value={note}
-            placeholder="Note"
-            onChange={(e) => setNote(e.target.value)}
-            onBlur={() => note !== task.note && patch({ note })}
-          />
-          <TaskDetails
-            task={task}
-            save={async (changes) => {
-              if (!(await patch(changes))) return false;
-              toast({ text: "Saved task details" });
-              return true;
-            }}
-          />
-          {!task.someday && (
-            <>
-              <ScheduleFields today={today} value={schedule} change={(changes) => setSchedule({ ...schedule, ...changes })} />
-              {schedule.day !== task.day && <small>First planned day: {schedule.day}</small>}
-              <button
-                className="link"
-                onClick={async () => {
-                  const { deadline, day, reminder_day, reminder_min, repeat } = schedule;
-                  if (await patch({ deadline, day, reminder_day, reminder_min, repeat })) setOpen(false);
-                }}
-              >
-                Save schedule
-              </button>
-            </>
-          )}
-          <button className="link danger" onClick={remove}>
-            Delete
-          </button>
-        </div>
-      )}
-    </div>
-  );
+  const addStep = async () => { if (step.trim() && await patch({ subtasks: [...task.subtasks, { title: step.trim(), done: false }] })) setStep(""); };
+  return <div className="edit">
+    <input className="box" aria-label="To-do" value={title} maxLength={160} onChange={(e) => setTitle(e.target.value)} onBlur={() => title.trim() ? title !== task.title && patch({ title }) : setTitle(task.title)} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+    <div><small>Day</small><div className="wrap">{!task.someday && <DayChoice value={task.day} today={today} change={(day) => move({ day }, day ? `${task.title}: ${dayName(day, today)}, ${dayMonth(day)}` : `${task.title} has no day now`)} />}
+      <button className="chip" aria-pressed={task.someday} onClick={() => move(task.someday ? { someday: false } : { someday: true, day: null, deadline: null, reminder_day: null, reminder_min: null, repeat: null }, task.someday ? "Back on your list" : `Moved to Someday${dates ? `, without its ${dates}` : ""}`)}>{task.someday ? "Back to my list" : "Someday"}</button></div></div>
+    <div><small>How long</small><Lengths value={task.estimate_min} change={(estimate_min) => patch({ estimate_min })} />{task.planned_min !== null && <small>Changing the length or the day frees its time slot.</small>}</div>
+    {(task.subtasks.length > 0 || part === "steps") && <div><small>Steps</small>{task.subtasks.map((s, i) => <div className="step" key={i}><label><input type="checkbox" checked={s.done} onChange={() => patch({ subtasks: task.subtasks.map((v, j) => i === j ? { ...v, done: !v.done } : v) })} />{s.title}</label><button className="lk" aria-label={`Remove ${s.title}`} onClick={() => patch({ subtasks: task.subtasks.filter((_, j) => i !== j) })}><Icon name="close" size={13} /></button></div>)}
+      <div className="wrap"><input className="box" aria-label="New step" placeholder="Next step" value={step} maxLength={160} onChange={(e) => setStep(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void addStep(); } }} /><button className="btn" disabled={!step.trim()} onClick={addStep}>Add step</button></div></div>}
+    <div className="wrap">{chips.map(([key, name, value]) => value ? <button key={key} className="chip set" aria-expanded={part === key} onClick={() => pick(key)}><span>{name}: {value}</span></button> : <Adder key={key} onClick={() => pick(key)}>{name}</Adder>)}</div>
+    {(part === "deadline" || part === "remind" || part === "repeat") && <div className="part"><ScheduleFields only={part} today={today} value={schedule} change={(next) => setSchedule({ ...schedule, ...next })} />
+      <button className="btn" onClick={async () => { const { deadline, day, reminder_day, reminder_min, repeat } = schedule; if (await patch({ deadline, day, reminder_day, reminder_min, repeat })) setPart(null); }}>Save {part === "remind" ? "reminder" : part}</button>{schedule.day !== task.day && <small> Starts {shortDay(schedule.day!)}.</small>}</div>}
+    {part === "category" && <div className="wrap">{[{ key: "", name: "None" }, ...(status?.categories ?? [])].map((c) => <button key={c.key} className="chip" aria-pressed={(task.category ?? "") === c.key} onClick={async () => { if (await patch({ category: c.key || null })) setPart(null); }}>{c.name}</button>)}</div>}
+    {part === "needs" && <div className="wrap">{needed.map((t) => <button key={t.id} className="chip set" aria-label={`Stop waiting for ${t.title}`} onClick={() => patch({ needs: task.needs.filter((n) => n !== t.id) })}><span>{t.title}{t.done_day ? " ✓" : ""}</span><Icon name="close" size={12} /></button>)}
+      <select className="box" aria-label="Waits for" value="" onChange={(e) => e.target.value && patch({ needs: [...task.needs, e.target.value] })}><option value="">Choose a to-do</option>{data?.open.filter((t) => t.id !== task.id && !task.needs.includes(t.id) && !t.someday).map((t) => <option key={t.id} value={t.id}>{t.title}{t.day ? ` · ${shortDay(t.day)}` : ""}</option>)}</select></div>}
+    {part === "note" && <textarea className="box" aria-label="Note" rows={3} maxLength={2000} value={note} placeholder="Anything to remember" onChange={(e) => setNote(e.target.value)} onBlur={() => note !== task.note && patch({ note })} />}
+    <div className="wrap ends">{!task.someday && !task.waiting_for.length && task.subtasks.every((s) => s.done) && <label className="chip pick">Done on another day<input type="date" max={today} aria-label="Completion date" value="" onChange={(e) => e.target.validity.valid && e.target.value && e.target.value <= today && finish(e.target.value)} /></label>}
+      <button className="lk bad" onClick={remove}>Delete</button></div>
+  </div>;
+}
+
+export function TaskRow({ task, today, opened = false }: { task: Task; today: string; opened?: boolean }) {
+  const { toast } = useShell(), act = useAct(), { finish, toggle } = useTick(task, today);
+  const [open, setOpen] = useState(opened), row = useRef<HTMLLIElement>(null);
+  useEffect(() => { if (opened) { setOpen(true); row.current?.scrollIntoView({ block: "center" }); } }, [opened]);
+  const tick = () => { if (!toggle()) setOpen(true); };
+  const swipe = useSwipe(() => setOpen(true), tick);
+  const patch = (changes: Partial<Task>) => act(() => api(`/tasks/${task.id}`, "PATCH", changes));
+  if (task.done_day) return <li className="tk done"><Tick task={task} toggle={tick} /><Link href={task.entry_id ? `/entry/?id=${task.entry_id}` : `/?day=${task.done_day}`}><strong>{task.title}</strong></Link><small>{dayMonth(task.done_day)}, {awayText(task.done_day, today)}</small></li>;
+  const late = !!task.day && task.day < today, steps = task.subtasks.length;
+  const meta = [task.planned_min !== null && clock(task.planned_min), task.estimate_min && duration(task.estimate_min), steps > 0 && `${task.subtasks.filter((s) => s.done).length} of ${steps} steps`,
+    task.reminder_day && `Reminder ${dayMonth(task.reminder_day)}, ${clock(task.reminder_min!)}`, task.repeat && every(task.repeat), task.waiting_for.length > 0 && `Waits for ${task.waiting_for.join(", ")}`, task.note.split("\n")[0]].filter(Boolean).join(" · ");
+  const quick = [...new Map([[comingWeekday(today, 6), "Sun"], [comingWeekday(today, 5), "Sat"], [today, "Today"]] as [string, string][])].reverse();
+  const set = async (day: string) => { if (await patch({ day })) toast({ text: `${task.title}: ${dayName(day, today)}, ${dayMonth(day)}`, undo: () => patch({ day: task.day }) }); };
+  return <li className="tk" ref={row} {...swipe}><Tick task={task} toggle={tick} />
+    <button className="what" aria-expanded={open} onClick={() => setOpen(!open)}><strong>{task.title}</strong>{task.deadline && <small className={task.deadline < today ? "late" : ""}>Due by {dayMonth(task.deadline)}</small>}{meta && <small>{meta}</small>}</button>
+    {task.day ? <small className={late ? "late" : ""}>{late ? `From ${weekdayOr(task.day, today)}` : task.day === today ? "" : weekdayOr(task.day, today)}</small>
+      : !task.someday && !open && <span className="quick">{quick.map(([day, name]) => <button className="chip" key={day} aria-label={`${name}: ${task.title}`} onClick={() => set(day)}>{name}</button>)}</span>}
+    {open && <TaskEdit task={task} today={today} patch={patch} finish={finish} close={() => setOpen(false)} />}</li>;
 }
 
 /** What is set for a day, with a way to pull something in from the list. */
 export function DayTasks({ view }: { view: DayView }) {
-  const { toast } = useShell();
+  const act = useAct(), today = view.day === view.today;
   const { data } = useApi<TaskList>(view.day >= view.today ? "/tasks" : null);
-  const waiting = data?.open.filter((t) => !t.day && !t.someday && !t.waiting_for.length) ?? [];
-  const today = view.day === view.today;
   const visible = (t: Task) => !today || !data?.due.some((d) => d.id === t.id);
-  const active = view.tasks.filter(visible),
-    unscheduled = waiting.filter(visible);
-  return (
-    <>
-      {today && data && <Reminders data={data} />}
-      {(active.length > 0 || unscheduled.length > 0) && (
-        <section className="panel tasks">
-          <h2>To do{today ? "" : ` on ${dayName(view.day, view.today)}`}</h2>
-          {active.map((t) => (
-            <TaskRow key={t.id} task={t} today={view.today} showDay={false} />
-          ))}
-          {unscheduled.length > 0 && (
-            <select
-              aria-label="Add from your list"
-              value=""
-              onChange={async (e) => {
-                try {
-                  await api(`/tasks/${e.target.value}`, "PATCH", { day: view.day });
-                  announceChange();
-                } catch (x) {
-                  toast({ text: (x as Error).message });
-                }
-              }}
-            >
-              <option value="">+ Add from your list ({unscheduled.length})</option>
-              {unscheduled.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.title}
-                </option>
-              ))}
-            </select>
-          )}
-        </section>
-      )}
-    </>
-  );
+  const active = [...new Map([...view.tasks, ...(today ? view.overdue : [])].map((t) => [t.id, t])).values()].filter(visible);
+  const waiting = data?.open.filter((t) => !t.day && !t.someday && !t.waiting_for.length && visible(t) && !active.some((a) => a.id === t.id)) ?? [];
+  return <>{today && data && <Reminders data={data} />}
+    {(active.length > 0 || waiting.length > 0) && <section><h2>To do</h2>{active.length > 0 && <ul className="todo">{active.map((t) => <TickRow key={t.id} task={t} today={view.today} on={view.day} />)}</ul>}
+      {waiting.length > 0 && <select className="box" aria-label="Add from your list" value="" onChange={(e) => act(() => api(`/tasks/${e.target.value}`, "PATCH", { day: view.day }))}><option value="">Add from your list ({waiting.length})</option>{waiting.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select>}
+      <Link className="lk" href="/todo/">All to-dos</Link></section>}</>;
 }

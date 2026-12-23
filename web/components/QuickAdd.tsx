@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { announceChange, api, useApi } from "@/lib/api";
-import { addDays, clock, dateRange, dayMonth, dayName, daysBetween, entryWhen, fromInput, toInput } from "@/lib/time";
+import { addDays, clock, clockRange, dateRange, dayMonth, dayName, daysBetween, duration, entryWhen, fromInput, km, toInput } from "@/lib/time";
 import {
   CHAPTER_TYPES,
   type AppStatus,
@@ -13,11 +13,13 @@ import {
   type Suggestion,
 } from "@/lib/types";
 import { Dialog } from "./Dialog";
-import { EntryFields } from "./EntryFields";
+import { EntryFields, type Detail } from "./EntryFields";
+import { Icon, type IconName } from "./Icon";
 import { reuse } from "./Favourites";
 import { FORGOTTEN } from "./Ongoing";
 import { useShell, draftKey, type Start } from "./Shell";
 import { DayChoice, ScheduleFields } from "./Tasks";
+import { Adder } from "./Views";
 import type { Correction, Todo, Task } from "@/lib/types";
 
 interface Card {
@@ -83,8 +85,24 @@ function combine(old: Card[], next: Card[]): Card[] {
   });
 }
 
+/** One reading of the sentence. Each detail is a chip, and tapping it opens the editor for that detail. */
+function Reading({ card, today, edit, status, open, setOpen }: { card: Card; today: string; edit: (next: Partial<EntryValues>) => void; status?: AppStatus; open: Detail | null; setOpen: (detail: Detail | null) => void }) {
+  const { icon } = useShell(), v = card.values;
+  const part = v.part_of_day && v.part_of_day[0].toUpperCase() + v.part_of_day.slice(1);
+  const time = v.start_min !== null ? clockRange(v.start_min, v.end_min) : [part ?? "Any time", v.duration_min && duration(v.duration_min)].filter(Boolean).join(", ");
+  const chips: [Detail, string, IconName | null, string | false, string?][] = [
+    ["what", v.title || "Name it", icon(v.category), "What", `c-${v.category}`], ["day", dayName(v.day, today) + (Math.abs(daysBetween(v.day, today)) < 2 ? "" : `, ${dayMonth(v.day)}`), null, "Day"], ["time", time, null, "Time"],
+    ["distance", v.distance_km ? km(v.distance_km) : "", null, v.category === "exercise" && "Distance"], ["place", v.place ?? "", "atlas", "Place"], ["people", v.people.join(", "), "people", "People"], ["foods", v.foods.join(", "), "food", v.category === "food" && "Food"], ["note", v.note, null, "Note"],
+  ];
+  const unsure = (d: Detail) => card.guessed.includes(d) || (d === "what" && (card.guessed.includes("title") || card.guessed.includes("category")));
+  return <><div className="got">{chips.map(([detail, text, symbol, name, tone]) => text ? <button type="button" key={detail} className={`${unsure(detail) ? "guess" : ""} ${tone ?? ""}`} aria-label={`${name || detail}: ${text}${unsure(detail) ? ", guessed" : ""}`} aria-expanded={open === detail} onClick={() => setOpen(open === detail ? null : detail)}>{symbol && <Icon name={symbol} size={15} />}<span>{text}</span></button>
+    : name && <Adder key={detail} onClick={() => setOpen(open === detail ? null : detail)}>{name}</Adder>)}</div>
+    {open && <EntryFields key={open} only={open} values={v} guessed={card.guessed} status={status} change={edit} />}
+    {open === "day" && <div className="wrap"><button type="button" className="chip" aria-pressed={v.day === today} onClick={() => edit({ day: today })}>Today</button><button type="button" className="chip" aria-pressed={v.day === addDays(today, -1)} onClick={() => edit({ day: addDays(today, -1) })}>Yesterday</button></div>}</>;
+}
+
 export function QuickAdd({ start, backup, close }: { start: Start; backup?: Backup; close: () => void }) {
-  const { toast } = useShell();
+  const { toast, icon } = useShell();
   const router = useRouter();
   const { data: status } = useApi<AppStatus>("/status");
   const { data: often } = useApi<Entry[]>("/shortcuts");
@@ -109,6 +127,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
   const [end, setEnd] = useState<string | null>(backup?.end ?? null);
   const settled = useRef(false); // sorted into entries and to-dos by hand, so a later reading must not undo it
   const [filed, setFiled] = useState(0);
+  const [opened, setOpened] = useState<[number, Detail] | null>(null);
   const counting = useRef<AbortController>(null);
   const [thinking, setThinking] = useState(false);
   const [notice, setNotice] = useState("");
@@ -381,21 +400,21 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
           cards.every((c) => c.values.title.trim()) &&
           todos.every((t) => t.title.trim()));
   const count = cards.length + todos.length;
-  // The chips follow the sentence ("yesterday"), and tapping one overrules it.
-  const shownDay = cards[0]?.values.day ?? day ?? today;
-  const isOther = !!shownDay && !!today && shownDay !== today && shownDay !== addDays(today, -1);
+  // With one entry its day also steers how the rest of the sentence is read.
   const pick = (next: string) => {
     setDay(next);
     cards.forEach((_, i) => edit(i, { day: next }));
   };
   return (
     <Dialog
-      title={finish ? `Finish: ${finish.title}` : "Log"}
+      title={finish ? `Finish: ${finish.title}` : "Log something"}
+      heading={!!finish}
+      hint={notice ? "" : thinking ? "Checking with Claude…" : cards.some((c) => c.guessed.length) ? "Dashed means guessed. Tap to change it." : ""}
       close={() => {
         if (!busy) discard();
       }}
       action={
-        <button type="button" className="primary" disabled={!ready || busy} onClick={save}>
+        <button type="button" className="btn solid" disabled={!ready || busy} onClick={save}>
           {edits ? "Apply" : chapter ? "Create" : count > 1 && !finish ? `Save ${count}` : "Save"}
         </button>
       }
@@ -404,7 +423,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
         ref={input}
         className="say"
         aria-label={finish ? "What happened?" : "What did you do?"}
-        rows={3}
+        rows={2}
         maxLength={600}
         value={text}
         placeholder={
@@ -417,10 +436,9 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
           setRefused(false);
         }}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && ready) {
-            e.preventDefault();
-            save();
-          }
+          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          if (ready) save();
         }}
       />
       {backup && <small>Draft restored. Cancel to discard.</small>}
@@ -430,7 +448,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
           <h2>{edits.length ? "Which entry should change?" : "No editable match on that day"}</h2>
           {edits.map((edit) => (
             <button
-              className="panel edit-choice"
+              className="edit-choice"
               type="button"
               aria-pressed={chosen === edit}
               key={edit.entry.id}
@@ -452,7 +470,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
       {!start.finish && choices.length > 1 && (
         <section>
           <h2>Which activity ended?</h2>
-          <div className="row">
+          <div className="wrap">
             {choices.map((e) => (
               <button
                 className="chip"
@@ -483,7 +501,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
             <span>Ended</span>
             <input aria-label="Ended" type="time" value={ended} onChange={(e) => setEnd(e.target.value)} />
             {ended ? (
-              <button type="button" className="link" onClick={() => setEnd("")}>
+              <button type="button" className="lk" onClick={() => setEnd("")}>
                 I don’t remember
               </button>
             ) : (
@@ -501,25 +519,10 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
             </label>
           ))}
           {!start.finish && (
-            <button type="button" className="link add" onClick={() => setRefused(true)}>
+            <button type="button" className="lk add" onClick={() => setRefused(true)}>
               This isn’t about “{finish.title}”
             </button>
           )}
-        </div>
-      )}
-      {today && !chapter && !finish && cards.length > 0 && (
-        <div className="row">
-          <small>Day</small>
-          <button type="button" className="chip" aria-pressed={shownDay === today} onClick={() => pick(today)}>
-            Today
-          </button>
-          <button type="button" className="chip" aria-pressed={shownDay === addDays(today, -1)} onClick={() => pick(addDays(today, -1))}>
-            Yesterday
-          </button>
-          <label className="chip pick" data-on={isOther}>
-            {isOther ? dayMonth(shownDay) : "Pick a date"}
-            <input type="date" aria-label="Pick a date" value={shownDay} onChange={(e) => e.target.value && pick(e.target.value)} />
-          </label>
         </div>
       )}
       {notice && (
@@ -528,47 +531,56 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
         </p>
       )}
 
-      {!finish&&!text.trim()&&today&&!!pinned?.length&&<section>
-        <h2 className="eyebrow">Favourites</h2>
-        <div className="often">{pinned.map(e=><button type="button" key={e.id} onClick={()=>{
-          restored.current=true;setText(e.title);setParsed(e.title.trim());setCards([templateCard(reuse(e,day??today,today))]);
-        }}><strong>{e.title}</strong><small>{e.reuse?.join(" · ")||"Title and category"}</small></button>)}</div>
-      </section>}
+      {!finish && !text.trim() && today && !!pinned?.length && (
+        <section>
+          <h2>Favourites</h2>
+          <div className="wrap">
+            {pinned.map((e) => (
+              <button
+                type="button"
+                className={`chip c-${e.category} fav`}
+                key={e.id}
+                onClick={() => {
+                  restored.current = true;
+                  setText(e.title);
+                  setParsed(e.title.trim());
+                  setCards([templateCard(reuse(e, day ?? today, today))]);
+                }}
+              >
+                <Icon name={icon(e.category)} size={15} />
+                <span>{[e.title, e.reuse?.includes("place") && e.place?.name].filter(Boolean).join(" · ")}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       {!finish && !text.trim() && !!often?.length && (
         <section>
-          <h2 className="eyebrow">Things you log often</h2>
-          <div className="often">
+          <h2>You log these often</h2>
+          <div className="wrap">
             {often.map((e) => (
               <button
                 type="button"
+                className="chip"
                 key={e.id}
                 onClick={() => {
                   setText(`${e.title} `);
                   input.current?.focus();
                 }}
               >
-                <strong>{e.title}</strong>
-                <small>
-                  last {dayMonth(e.day)} · {entryWhen(e)}
-                </small>
+                <span>{e.title}</span>
               </button>
             ))}
           </div>
         </section>
       )}
-      {!finish && !text.trim() && (
+      {!finish && !text.trim() && !pinned?.length && !often?.length && (
         <section>
-          <h2 className="eyebrow">Try</h2>
-          <div className="row">
-            {[
-              "gym 6 to 8 this morning",
-              "going out now",
-              "ran 15 km for 2 hours on Tuesday",
-              "change bike oil",
-              "Japan 12–26 Oct with Robin",
-            ].map((t) => (
+          <h2>Try</h2>
+          <div className="wrap">
+            {["gym 6 to 8 this morning", "going out now", "ran 15 km for 2 hours on Tuesday", "change bike oil", "Norway 12–26 Oct with Robin"].map((t) => (
               <button type="button" className="chip" key={t} onClick={() => setText(t)}>
-                {t}
+                <span>{t}</span>
               </button>
             ))}
           </div>
@@ -577,7 +589,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
 
       {chapter && (
         <section>
-          <h2 className="eyebrow">This looks like a chapter</h2>
+          <h2>This looks like a chapter</h2>
           <div className="fields">
             <div className="field">
               <span>Name</span>
@@ -660,7 +672,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
             )}
           </div>
           {filed > 0 && (chapter.type === "trip" || chapter.type === "home") && (
-            <p className="hint">
+            <p className="dim">
               {filed} {filed === 1 ? "entry" : "entries"} already in these dates will be filed into {chapter.title}.
             </p>
           )}
@@ -669,13 +681,18 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
 
       {!chapter && count > 0 && (
         <section aria-busy={thinking}>
-          <h2 className="eyebrow">
-            {finish ? "What happened" : "Here’s what I understood"}
-            {thinking && <em> · checking with Claude…</em>}
-          </h2>
           {cards.map((card, i) => (
             <div className="card-draft" key={i}>
-              <EntryFields values={card.values} guessed={card.guessed} status={status} change={(next) => edit(i, next)} />
+              {today && (
+                <Reading
+                  card={card}
+                  today={today}
+                  status={status}
+                  open={opened?.[0] === i ? opened[1] : null}
+                  setOpen={(detail) => setOpened(detail && [i, detail])}
+                  edit={(next) => (next.day && cards.length === 1 && !finish ? pick(next.day) : edit(i, next))}
+                />
+              )}
               {!!card.matches?.length && (
                 <label className="field">
                   <span>Complete</span>
@@ -711,14 +728,14 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
                 )}
                 <span className="links">
                   {!finish && (
-                    <button type="button" className="link" onClick={() => toTodo(i)}>
+                    <button type="button" className="lk" onClick={() => toTodo(i)}>
                       Not done yet? Make it a to-do
                     </button>
                   )}
                   {(count > 1 || finish) && (
                     <button
                       type="button"
-                      className="link"
+                      className="lk"
                       onClick={() => {
                         settled.current = true;
                         setCards(cards.filter((_, j) => j !== i));
@@ -746,13 +763,13 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
               </div>
               <div className="draft-foot">
                 <span className="links">
-                  <button type="button" className="link" onClick={() => toEntry(i)}>
+                  <button type="button" className="lk" onClick={() => toEntry(i)}>
                     I already did this
                   </button>
                   {count > 1 && (
                     <button
                       type="button"
-                      className="link"
+                      className="lk"
                       onClick={() => {
                         settled.current = true;
                         setTodos(todos.filter((_, j) => j !== i));
@@ -765,9 +782,6 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
               </div>
             </div>
           ))}
-          {cards.some((c) => c.guessed.length) && (
-            <p className="hint">Yellow means it was filled in for you. Change anything that’s off.</p>
-          )}
         </section>
       )}
     </Dialog>

@@ -50,6 +50,11 @@ BUILT_IN = [
     CategoryWords("other", "Everything else", ""),
 ]
 COLOURS = ["blue", "orange", "teal", "violet", "pink", "grey", "green", "red", "yellow"]
+# Drawn by web/components/Icon.tsx. A built-in category starts with the one that shares its key.
+ICONS = [
+    *(c.key for c in BUILT_IN),
+    *("camera", "music", "home", "work", "heart"),
+]
 
 
 class Status(StrEnum):

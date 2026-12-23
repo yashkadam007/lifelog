@@ -67,7 +67,7 @@ def create(db: Session, item: NewChapter) -> Chapter:
     db.add(chapter)
     db.flush()
     for stop in item.stops:
-        # "Tokyo" on a trip to Japan is Tokyo, Japan.
+        # "Oslo" on a trip to Norway is Oslo, Norway.
         same = stop.title.strip().lower() == item.place.split(",")[0].strip().lower()
         place = item.place if same or not item.place else f"{stop.title.replace(',', ' ')}, {item.place}"
         inner = ChapterInput(**stop.model_dump(), type=item.type, parent_id=chapter.id, place=place)

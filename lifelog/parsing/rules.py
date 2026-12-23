@@ -250,7 +250,7 @@ def _chapter(text: str, today: date) -> DraftChapter | None:
         start, end = span
         before, after = text[: match.start()], text[match.end() :]
         rest = _Text(f"{before}{CUT}{after}", set())
-        # "with Robin, Tokyo then Kyoto": a list joined by "then" is stops, not more people.
+        # "with Robin, Oslo then Bergen": a list joined by "then" is stops, not more people.
         route = rest.take(rf"(?:^|[,¦])\s*([^,¦]+(?:\s*(?:\bthen\b|{ARROW})\s*[^,¦]+)+)\s*$")
         people = _people(rest)
         title, *others = [p for p in (_tidy(p) for p in re.split(r"[¦,]", rest.rest)) if p] or ["New chapter"]
@@ -285,7 +285,7 @@ def _chapter(text: str, today: date) -> DraftChapter | None:
 
 
 def _destination(title: str, said: bool) -> str | None:
-    """Where "Japan", "went to Japan" and "winter break in Japan" go. "Sam's wedding" doesn't say."""
+    """Where "Norway", "went to Norway" and "winter break in Norway" go. "Sam's wedding" doesn't say."""
     if inside := re.search(r"\b(?:in|at)\s+(.+)$", title, re.I):
         title, said = inside[1], True
     words = re.findall(r"[^\W\d_]+", title)

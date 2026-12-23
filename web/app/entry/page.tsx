@@ -3,21 +3,24 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Dialog } from "@/components/Dialog";
-import { EntryFields } from "@/components/EntryFields";
+import { EntryFields, type Detail } from "@/components/EntryFields";
 import { Pin } from "@/components/Favourites";
+import { Icon } from "@/components/Icon";
 import { finishLabel } from "@/components/Ongoing";
 import { useShell } from "@/components/Shell";
-import { PersonChip, Problem } from "@/components/Views";
+import { Adder, count, Crumb, Head, Kind, Menu, Note, People, Problem, useAct, useEntryChange } from "@/components/Views";
 import { announceChange, api, useApi } from "@/lib/api";
-import { dateRange, duration, entryName, entryWhen, km, shortDay } from "@/lib/time";
+import { clock, dayMonth, dayMonthYear, duration, entryName, entryWhen, fullDay, km } from "@/lib/time";
 import { type AppStatus, type ChapterCard, type Entry, type EntryDetail, type EntryValues } from "@/lib/types";
 
+type Part = Detail | "fields";
+const TITLES: Record<Part, string> = { what: "What", day: "Day", time: "When", distance: "Distance", place: "Where", people: "With", foods: "Ate", note: "Note", fields: "Other details" };
 const ANNOTATIONS: (keyof EntryValues)[] = ["place", "people", "foods", "note"];
 
-function EditEntry({ entry, close }: { entry: Entry; close: () => void }) {
+function EditEntry({ entry, only, close }: { entry: Entry; only?: Part; close: () => void }) {
   const { data: status } = useApi<AppStatus>("/status");
   const [values, setValues] = useState<EntryValues>({ ...entry, place: entry.place?.path.join(", ") ?? null, duration_min: entry.start_min === null ? entry.minutes : null });
-  const [fields, setFields] = useState(Object.entries(entry.fields));
+  const [fields, setFields] = useState(only === "fields" ? [...Object.entries(entry.fields), ["", ""]] : Object.entries(entry.fields));
   const [error, setError] = useState("");
   const synced = entry.source !== "manual";
   const save = async () => {
@@ -25,82 +28,64 @@ function EditEntry({ entry, close }: { entry: Entry; close: () => void }) {
     const body = { ...Object.fromEntries(keys.map((k) => [k, values[k]])), fields: Object.fromEntries(fields.map(([k, v]) => [k.trim(), v.trim()]).filter(([k, v]) => k && v)) };
     try { await api(`/entries/${entry.id}`, "PATCH", body); announceChange(); close(); } catch (e) { setError((e as Error).message); }
   };
-  return <Dialog title="Edit entry" close={close} action={<button type="button" className="primary" disabled={!values.title.trim()} onClick={save}>Save</button>}>
+  return <Dialog title={only ? TITLES[only] : "Edit entry"} close={close} action={<button type="button" className="btn solid" disabled={!values.title.trim()} onClick={save}>Save</button>}>
     {error && <p className="notice" role="alert">{error}</p>}
-    {synced && <p className="hint">Time and distance come from {entry.source === "fitlog" ? "Fitlog" : entry.source}. Everything here is yours to add.</p>}
-    <EntryFields values={values} locked={synced} status={status} change={(next) => setValues((v) => ({ ...v, ...next }))} />
-    <h2 className="eyebrow">Extra fields</h2>
-    <div className="fields">{fields.map(([name, value], i) => <div className="field pair" key={i}>
+    {synced && !only && <p className="hint">Time and distance come from {entry.source === "fitlog" ? "Fitlog" : entry.source}. Everything here is yours to add.</p>}
+    {only !== "fields" && <EntryFields only={only} values={values} locked={synced} status={status} change={(next) => setValues((v) => ({ ...v, ...next }))} />}
+    {(!only || only === "fields") && <>{!only && <h2>Other details</h2>}<div className="fields">{fields.map(([name, value], i) => <div className="field pair" key={i}>
       <input aria-label="Field name" value={name} placeholder="Rating" maxLength={40} onChange={(e) => setFields(fields.map((f, j) => j === i ? [e.target.value, f[1]] : f))} />
       <input aria-label={`Value of ${name || "field"}`} value={value} placeholder="5 / 5" maxLength={200} onChange={(e) => setFields(fields.map((f, j) => j === i ? [f[0], e.target.value] : f))} />
-    </div>)}<button type="button" className="link add" onClick={() => setFields([...fields, ["", ""]])}>+ Add field</button></div>
+    </div>)}<button type="button" className="lk add" onClick={() => setFields([...fields, ["", ""]])}>+ Add field</button></div></>}
   </Dialog>;
 }
 
-function PlaceInChapters({ entry, inside }: { entry: Entry; inside: string[] }) {
-  const { toast } = useShell();
-  const { data } = useApi<{ chapters: ChapterCard[] }>("/chapters");
+function AddToChapter({ entry, inside }: { entry: Entry; inside: string[] }) {
+  const act = useAct(), { data } = useApi<{ chapters: ChapterCard[] }>("/chapters");
   const others = data?.chapters.filter((c) => !inside.includes(c.chapter.id)) ?? [];
   if (!others.length) return null;
-  return <select aria-label="Add to a chapter" value="" onChange={async (e) => {
-    try { await api(`/chapters/${e.target.value}/entries/${entry.id}`, "PUT", { included: true }); announceChange(); } catch (error) { toast({ text: (error as Error).message }); }
-  }}><option value="">+ Add to a chapter</option>{others.map(({ chapter }) => <option key={chapter.id} value={chapter.id}>{chapter.title}</option>)}</select>;
+  return <label className="chip off pick"><Icon name="plus" size={13} />Add to a chapter<select aria-label="Add to a chapter" value="" onChange={(e) => act(() => api(`/chapters/${e.target.value}/entries/${entry.id}`, "PUT", { included: true }))}><option value="">Choose one</option>{others.map(({ chapter }) => <option key={chapter.id} value={chapter.id}>{chapter.title}</option>)}</select></label>;
 }
 
 export default function EntryPage() {
-  const id = useSearchParams().get("id");
-  const router = useRouter();
-  const { toast, log, kind } = useShell();
-  const [editing, setEditing] = useState(false);
+  const id = useSearchParams().get("id"), router = useRouter(), { toast, log, kind, status } = useShell(), act = useAct(), change = useEntryChange();
+  const [editing, setEditing] = useState<Part | "all" | null>(null), [pinning, setPinning] = useState(false);
   const { data, error } = useApi<EntryDetail>(id ? `/entries/${encodeURIComponent(id)}` : null);
-  const { data: status } = useApi<AppStatus>("/status");
-  if (!data) return <Problem text={error ?? (id ? undefined : "That entry isn't in your log.")} />;
-  const { entry } = data;
-  const act = async (work: () => Promise<unknown>) => { try { await work(); announceChange(); } catch (e) { toast({ text: (e as Error).message }); } };
-  const remove = async () => {
-    try {
-      await api(`/entries/${entry.id}`, "DELETE");
-      router.push(`/?day=${entry.day}`);
-      toast({ text: `Deleted ${entry.title}`, undo: async () => { await api(`/entries/${entry.id}/restore`, "POST"); announceChange(); } });
-    } catch (e) { toast({ text: (e as Error).message }); }
-  };
+  if (!data || !status) return <Problem text={error ?? (id ? undefined : "That entry isn't in your log.")} />;
+  const { entry } = data, { today } = status, planned = entry.status === "planned", details = [...Object.entries(entry.workout_fields ?? {}), ...Object.entries(entry.fields)];
+  const remove = () => act(async () => {
+    await api(`/entries/${entry.id}`, "DELETE");
+    router.push(`/?day=${entry.day}`);
+    toast({ text: `Deleted ${entry.title}`, undo: () => act(() => api(`/entries/${entry.id}/restore`, "POST")) });
+  });
   const again = () => log({ text: [entry.title, entry.place && `at ${entry.place.path.slice(0, 2).join(", ")}`, entry.people.length && `with ${entry.people.join(", ")}`].filter(Boolean).join(" ") + " " });
+  const near = [data.before, ...data.overlaps, entry, data.after].filter((e): e is Entry => !!e).sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : (a.start_min ?? 0) - (b.start_min ?? 0));
+  const state = { planned: "Planned. ", ongoing: "Still going, ", skipped: "Skipped. ", happened: "" }[entry.status];
   return <>
-    <p className="crumbs">{data.chapters[0] && <><Link href={`/chapter/?id=${data.chapters[0].id}`}>{data.chapters[0].title}</Link> › </>}<Link href={`/?day=${entry.day}`}>{shortDay(entry.day)}</Link></p>
-    <header className="head"><div>
-      <div className="row"><span className={`pill c-${entry.category}`}>{kind(entry.category)}</span>{entry.status !== "happened" && <span className="pill tone-grey">{{ planned: "Planned", ongoing: "In progress", skipped: "Skipped" }[entry.status]}</span>}</div>
-      <h1>{entryName(entry).replace(" · ", " at ")}</h1>
-      <span>{[shortDay(entry.day), entryWhen(entry), entry.start_min !== null && entry.minutes && duration(entry.minutes), entry.distance_km && km(entry.distance_km)].filter(Boolean).join(" · ")}</span></div>
-      <div className="head-tools">
-        {entry.status === "planned" && <button className="primary" onClick={() => act(() => api(`/entries/${entry.id}`, "PATCH", { status: "happened" }))}>It happened</button>}
-        {entry.status === "ongoing" && <button className="primary" onClick={() => log({ finish: entry })}>{finishLabel(entry)}</button>}
-        <button className="button" onClick={() => setEditing(true)}>Edit</button><button className="button" onClick={again}>Log again</button><button className="button danger" onClick={remove}>Delete</button>
-      </div></header>
-    <Pin key={entry.id} entry={entry}/>
-    <div className="columns">
-      <div className="stack">
-        {entry.place && <section className="panel split"><div><Link href={`/place/?id=${entry.place.id}`}><strong>{entry.place.name}</strong></Link><small>{entry.place.path.slice(1).join(", ")}</small></div>{data.visit_count > 0 && <span className="hint">{data.visit_count} {data.visit_count === 1 ? "visit" : "visits"}{data.first_visit && data.visit_count > 1 ? ` since ${data.first_visit.slice(0, 4)}` : ""}</span>}</section>}
-        {data.inside.length > 0 && <section className="panel"><h2>What happened</h2>{data.inside.map((e) => <Link className="line" key={e.id} href={`/entry/?id=${e.id}`}><span className={`tag c-${e.category}`}>{entryName(e)}</span><small>{[e.start_min !== null && entryWhen(e), e.people.length && `with ${e.people.join(", ")}`].filter(Boolean).join(" · ")}</small></Link>)}</section>}
-        <section className="panel"><h2>With</h2>{entry.people.length ? <div className="row">{entry.people.map((p) => <PersonChip key={p} name={p} />)}</div> : <button className="link" onClick={() => setEditing(true)}>+ Add people</button>}</section>
-        {entry.foods.length > 0 && <section className="panel"><h2>What you ate</h2><div className="row">{entry.foods.map((f) => <span className="tag tone-orange" key={f}>{f}</span>)}</div></section>}
-        <section className="panel"><h2>Note</h2>{entry.note ? <p className="prose">{entry.note}</p> : <button className="link" onClick={() => setEditing(true)}>+ Add a note</button>}</section>
+    <Crumb href={`/?day=${entry.day}`}>{fullDay(entry.day, today)}</Crumb>
+    <Head icon={<Kind of={entry.category} size={22} />} title={entry.title} lead={`${state}${entryWhen(entry)}${entry.start_min !== null && entry.minutes ? `, ${duration(entry.minutes)}` : ""}`}>
+      {planned && <button className="btn solid" onClick={() => change(entry, { status: "happened" }, `Logged ${entry.title}`)}>It happened</button>}
+      {entry.status === "ongoing" && <button className="btn solid" onClick={() => log({ finish: entry })}>{finishLabel(entry)}</button>}
+      {entry.status === "happened" && <button className="btn star" aria-pressed={entry.starred} onClick={() => change(entry, { starred: !entry.starred }, entry.starred ? "Removed highlight" : "Highlighted")}><Icon name="star" size={15} />Highlight</button>}
+      <button className="btn" onClick={() => setEditing("all")}>Edit</button>
+      <Menu><button onClick={again}>Log again</button><button onClick={() => setPinning(true)}>{entry.reuse ? "Change favourite" : "Add to favourites"}</button>{planned && <button onClick={() => change(entry, { status: "skipped" }, `Skipped ${entry.title}`)}>Skipped</button>}<button className="bad" onClick={remove}>Delete</button></Menu></Head>
+    <div className="cols">
+      <div className="facts2">
+        <div><small>Where</small><div className="wrap">{entry.place ? <><Link className="chip" href={`/place/?id=${entry.place.id}`}><Icon name="atlas" size={15} /><span>{entry.place.path.slice(0, 2).join(", ")}</span></Link>{data.visit_count > 0 && <small>{count(data.visit_count, "visit")}{data.first_visit && data.visit_count > 1 && ` since ${dayMonthYear(data.first_visit)}`}</small>}</> : <Adder onClick={() => setEditing("place")}>Add a place</Adder>}</div></div>
+        <div><small>With</small><People names={entry.people}><Adder onClick={() => setEditing("people")}>{entry.people.length ? "Add" : "Add someone"}</Adder></People></div>
+        {(entry.category === "food" || entry.foods.length > 0) && <div><small>Ate</small><div className="wrap">{entry.foods.map((f) => <Link key={f} className="chip" href={`/search/?q=${encodeURIComponent(f)}`}><span>{f}</span></Link>)}<Adder onClick={() => setEditing("foods")}>Add food</Adder></div></div>}
+        {(entry.distance_km || entry.source === "fitlog") && <div><small>Workout</small><div>{entry.distance_km && km(entry.distance_km)} <small className="inline">{entry.source === "fitlog" && <>from {status.fitlog_url ? <a className="text" href={status.fitlog_url}>Fitlog</a> : "Fitlog"}</>}{entry.source === "fitlog" && !entry.workout_fields && ". Its details are unavailable right now"}</small></div></div>}
+        {data.inside.length > 0 && <div><small>During it</small><div className="mini">{data.inside.map((e) => <Link key={e.id} href={`/entry/?id=${e.id}`}><span>{entryName(e)}</span><small>{[e.start_min !== null && entryWhen(e), e.people.length && `with ${e.people.join(", ")}`].filter(Boolean).join(", ")}</small></Link>)}</div></div>}
+        <div><small>Part of</small><div className="wrap">{data.parent && <Link className="chip" href={`/entry/?id=${data.parent.id}`}><span>{entryName(data.parent)}</span></Link>}
+          {data.chapters.map((c) => <span className="chip" key={c.id}><Link href={`/chapter/?id=${c.id}`}>{c.title}</Link><button aria-label={`Remove from ${c.title}`} onClick={() => act(async () => { await api(`/chapters/${c.id}/entries/${entry.id}`, "PUT", { included: false }); toast({ text: `Removed from ${c.title}`, undo: () => act(() => api(`/chapters/${c.id}/entries/${entry.id}`, "PUT", { included: null })) }); })}><Icon name="close" size={12} /></button></span>)}
+          <AddToChapter entry={entry} inside={data.chapters.map((c) => c.id)} /></div></div>
+        <div><small>Kind</small><div className="wrap"><span>{kind(entry.category)}</span></div></div>
+        {details.map(([name, value]) => <div key={name}><small>{name}</small><div>{value}</div></div>)}
+        <div><small>Details</small><div className="wrap"><Adder onClick={() => setEditing("fields")}>Add a detail</Adder></div></div>
+        <div><small>Note</small><div><Note key={entry.id} label="Note" value={entry.note} placeholder="Anything to remember" save={(note) => api(`/entries/${entry.id}`, "PATCH", { note })} /></div></div>
       </div>
-      <aside>
-        <section className="panel"><h2>Part of</h2>
-          {data.parent && <div className="line"><Link href={`/entry/?id=${data.parent.id}`}><strong>{entryName(data.parent)}</strong><small>{entryWhen(data.parent)}</small></Link><i /></div>}
-          {data.chapters.map((c) => <div className="line" key={c.id}><Link href={`/chapter/?id=${c.id}`}><strong>{c.title}</strong><small>{dateRange(c.start_day, c.end_day)}</small></Link>
-            <button className="link" onClick={() => act(() => api(`/chapters/${c.id}/entries/${entry.id}`, "PUT", { included: false }))}>Remove</button></div>)}
-          {!data.chapters.length && !data.parent && <p className="hint">Not in a chapter.</p>}
-          <PlaceInChapters entry={entry} inside={data.chapters.map((c) => c.id)} /></section>
-        {(data.before || data.after || data.overlaps.length > 0) && <section className="panel"><h2>Around this</h2>
-          {([["Before", data.before], ...data.overlaps.map((o) => ["At the same time", o]), ["After", data.after]] as [string, Entry | null][]).map(([label, e]) => e && <Link className="line" key={label + e.id} href={`/entry/?id=${e.id}`}><small>{label}</small><span>{entryName(e)}</span></Link>)}</section>}
-        {(Object.keys(entry.fields).length > 0 || entry.source !== "manual") && <section className="panel"><h2>Details</h2>
-          {entry.source === "fitlog" && !entry.workout_fields && <p className="hint">Fitlog details are temporarily unavailable.</p>}
-          {Object.entries(entry.workout_fields ?? {}).map(([k,v]) => <div className="line" key={k}><small>{k}</small><span>{v}</span></div>)}
-          {Object.entries(entry.fields).map(([k, v]) => <div className="line" key={k}><small>{k}</small><span>{v}</span></div>)}
-          {entry.source === "fitlog" && <div className="line"><small>From</small>{status?.fitlog_url ? <a href={status.fitlog_url}>Fitlog</a> : <span>Fitlog</span>}</div>}</section>}
-      </aside>
+      <aside>{near.length > 1 && <section><h2>Around it</h2><div className="near">{near.map((e) => <Link key={e.id} className={`c-${e.category}`} href={`/entry/?id=${e.id}`} aria-current={e.id === entry.id ? "true" : undefined}><small>{e.day !== entry.day ? dayMonth(e.day) : e.start_min !== null ? clock(e.start_min) : ""}</small><i /><span>{entryName(e)}</span></Link>)}</div><Link className="lk" href={`/?day=${entry.day}`}>See the whole day</Link></section>}</aside>
     </div>
-    {editing && <EditEntry entry={entry} close={() => setEditing(false)} />}
+    {editing && <EditEntry entry={entry} only={editing === "all" ? undefined : editing} close={() => setEditing(null)} />}
+    {pinning && <Pin entry={entry} close={() => setPinning(false)} />}
   </>;
 }

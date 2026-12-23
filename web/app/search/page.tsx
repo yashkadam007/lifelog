@@ -4,29 +4,25 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { useShell } from "@/components/Shell";
-import {Planner,planningQuestion} from "@/components/Planner";
-import { EntryList, PersonChip, Problem, Stat } from "@/components/Views";
+import { FreeAnswer, planningQuestion } from "@/components/Planner";
+import { ChapterLines, count, EntryRows, Head, People, Problem, Units } from "@/components/Views";
 import { useApi } from "@/lib/api";
-import { awayText, dateRange, dayMonthYear, duration, hoursText, km, longDay } from "@/lib/time";
+import { awayText, dateRange, dayMonthYear, duration, fullDay, hoursText, km } from "@/lib/time";
 import type { SearchResults } from "@/lib/types";
 
 const TRIES = ["When did I last change my bike oil?", "How many times did I go out last month?", "What can I get done this Sunday?", "How far did I run this year?"];
 
-function Answer({data,today}:{data:SearchResults;today:string}) {
-  const {intent,summary,first_day,last_day,count,days}=data;
-  if(!intent)return null;
-  const on=intent==="first"?first_day:intent==="last"?last_day:null;
-  const distance=data.distance;
-  if (data.incomplete && (intent==="distance" || data.query.least_km !== null || data.query.most_km !== null)) return null;
-  const answer=on?longDay(on):intent==="days"?`${days} ${days===1?"day":"days"}`:
-    intent==="duration"?summary.logged_minutes?duration(summary.logged_minutes):"No recorded duration":
-    intent==="distance"?distance?km(distance):"No recorded distance":
-    intent==="count"?`${count} ${count===1?"time":"times"}`:"No matching record";
-  return <section className="panel answer">
-    <strong>{answer}</strong>
-    <small>{on?`${intent==="first"?"First":"Last"} recorded · ${awayText(on,today)}`:`Based on ${summary.entries} completed ${summary.entries===1?"entry":"entries"} and ${summary.trips} ${summary.trips===1?"trip":"trips"}.`}</small>
-    {on&&<Link className="link" href={`/?day=${on}`}>Open day</Link>}
-  </section>;
+/** The answer to the question, in a sentence. Without a question, how much was found. */
+function answer(data: SearchResults, today: string) {
+  const { intent, summary, first_day, last_day, count: times, days, distance } = data;
+  if (data.incomplete && (intent === "distance" || data.query.least_km !== null || data.query.most_km !== null)) return null;
+  const on = intent === "first" ? first_day : intent === "last" ? last_day : null, spent = summary.logged_minutes ? duration(summary.logged_minutes) : "";
+  if (on) return <><Link href={`/?day=${on}`}>{fullDay(on, today)}</Link>, {awayText(on, today)}.</>;
+  if (!times && !data.entries.length && !data.chapters.length) return intent ? "Never, as far as your log knows." : "Nothing found.";
+  if (intent === "days") return `${count(days, "day")}.`;
+  if (intent === "duration") return spent ? `${spent} over ${count(times, "time")}.` : `${count(times, "time")}, with no lengths logged.`;
+  if (intent === "distance") return distance ? `${km(distance)} over ${count(times, "time")}.` : "No distance logged.";
+  return `${count(times, "time")}${spent ? `, ${hoursText(summary.logged_minutes)} in all` : ""}.`;
 }
 
 export default function Search() {
@@ -38,6 +34,8 @@ export default function Search() {
   const [text, setText] = useState(asked);
   const [query, setQuery] = useState(asked);
   const [without, setWithout] = useState<string[]>([]);
+  // What each filter said when it was taken off, so it can be put back.
+  const [gone, setGone] = useState<Record<string, [string, string, string]>>({});
   useEffect(() => { setText(asked); setQuery(asked); setWithout([]); }, [asked]);
   useEffect(() => {
     const wait = setTimeout(() => {
@@ -62,39 +60,35 @@ export default function Search() {
     ["what", "What", [q.activity, q.category && kind(q.category), ...q.words].filter(Boolean).join(", ")], ["with", "With", q.people.join(", ")], ["where", "Where", q.place], ["when", "When", when],
     ["distance", "Distance", range(q.least_km, q.most_km, km,"km")], ["length", "Length", range(q.least_minutes, q.most_minutes, duration,"minutes")],
   ] as [string, string, string | null][]).filter(([, , value]) => value) : [];
-  const others = data?.summary.people.filter(([name]) => !q?.people.includes(name)) ?? [];
+  const { today } = status ?? { today: "" }, reply = data && chips.length > 0 && today ? answer(data, today) : null, also = data?.summary.people.filter(([name]) => !q?.people.includes(name)) ?? [];
+  const off = without.map((key) => gone[key]).filter(Boolean);
+  const narrow = data && data.entries.length > 5 && !previous ? [!q?.start && !q?.end && "this year", !q?.people.length && also[0] && `with ${also[0][0]}`].filter((x): x is string => !!x) : [];
   return <>
     <Problem text={error} />
-    <header className="head"><div><h1>Search</h1></div></header>
-    <form className="ask" role="search" onSubmit={(e) => { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); }}><Icon name="search" size={20} /><input aria-label="Search your life" type="search" autoFocus={!asked} value={text} maxLength={300} placeholder="Dinners with Sam last year" onChange={(e) => setText(e.target.value)} /></form>
-    {!query && <section><h2 className="eyebrow">Try asking</h2><div className="row">{TRIES.map((t) => <button key={t} className="chip" onClick={() => setText(t)}>{t}</button>)}</div></section>}
-    {plan&&status&&<section className="panel"><h2>Find time for to-dos</h2><Planner key={query} today={status.today} initial={plan.day} minutes={plan.minutes}/></section>}
+    <Head title="Search" />
+    <form className="srch" role="search" onSubmit={(e) => { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); }}><Icon name="search" /><input aria-label="Search your life" type="search" autoFocus={!asked} value={text} maxLength={300} placeholder="Dinners with Sam last year" onChange={(e) => setText(e.target.value)} /></form>
+    {!query && <section><h2>Try asking</h2><div className="wrap">{TRIES.map((t) => <button key={t} className="chip" onClick={() => setText(t)}>{t}</button>)}</div></section>}
+    {plan && status && <FreeAnswer key={query} day={plan.day} today={status.today} minutes={plan.minutes} />}
     {data && <>
-      {previous&&<small>Following up on “{previous}” · <Link className="link" href={`/search/?q=${encodeURIComponent(previous)}`}>Back to question</Link></small>}
-      <div className="row understood"><small>{chips.length ? "Understood as" : "Nothing to look for yet. Try a word, a person, a place or a date."}</small>
-        {chips.map(([key, name, value]) => <button key={key} className="chip small" aria-label={`Remove ${name}: ${value}`} onClick={() => setWithout([...without, key])}><small>{name}</small> {value} <Icon name="close" size={12} /></button>)}
-        {without.length > 0 && <button className="link" onClick={() => setWithout([])}>Put back</button>}</div>
+      {previous && <p className="dim">Following up on “{previous}”. <Link className="text" href={`/search/?q=${encodeURIComponent(previous)}`}>Back to that</Link></p>}
+      <div className="wrap understood"><small>{chips.length || off.length ? "Looking for" : "Nothing to look for yet. Try a word, a person, a place or a date."}</small>
+        {chips.map(([key, name, value]) => <button key={key} className="chip set" aria-label={`Remove ${name}: ${value}`} onClick={() => { setGone({ ...gone, [key]: [key, name, value!] }); setWithout([...without, key]); }}><span>{name}: {value}</span><Icon name="close" size={12} /></button>)}
+        {off.map(([key, name, value]) => <button key={key} className="chip off" aria-label={`Put back ${name}: ${value}`} onClick={() => setWithout(without.filter((k) => k !== key))}><span>{name}: {value}</span><Icon name="plus" size={12} /></button>)}</div>
       {data.incomplete && <p className="notice">Fitlog details are temporarily unavailable. Distance filters can only check local records.</p>}
-      {chips.length>0&&status&&<Answer data={data} today={status.today}/>}
-      {chips.length>0&&<form className="row follow" onSubmit={e=>{
-        e.preventDefault();if(!follow.trim())return;
-        window.history.pushState(null,"",`/search/?q=${encodeURIComponent(follow.trim())}&previous=${encodeURIComponent(previous||query)}`);
-        setFollow("");
-      }}>
-        <input aria-label="Follow-up question" placeholder="What about last week?" value={follow} maxLength={300} onChange={e=>setFollow(e.target.value)}/>
-        <button className="chip" disabled={!follow.trim()}>Ask follow-up</button>
-      </form>}
-      {chips.length > 0 && <div className="columns">
-        <div className="stack">
-          {data.chapters.map((c) => <Link key={c.id} href={`/chapter/?id=${c.id}`} className="also"><strong>{c.title}</strong><span>{dateRange(c.start_day, c.end_day)}</span></Link>)}
-          {data.entries.length ? <EntryList key={`${query}${without}`} entries={data.entries} /> : data.chapters.length || data.incomplete ? null : <section className="panel empty"><strong>Nothing found</strong><p>{chips.length > 1 ? "Tap one of the filters above to take it off." : "Try fewer words, or a different one."}</p></section>}
-        </div>
-        {(data.entries.length > 0 || data.chapters.length > 0) && <aside>
-          <div className="stats two"><Stat value={data.summary.entries} label={data.summary.entries === 1 ? "entry" : "entries"} /><Stat value={hoursText(data.summary.logged_minutes)} label="in total" />
-            {data.summary.trip_days > 0 && <Stat value={data.summary.trip_days} label="days on trips" />}{data.first_day && <Stat value={data.first_day.slice(0, 4)} label="first one" />}</div>
-          {others.length > 0 && <section className="panel"><h2>Also there</h2><div className="row">{others.slice(0, 10).map(([name, n]) => <PersonChip key={name} name={name} count={n} />)}</div></section>}
-        </aside>}
-      </div>}
+      {reply && <p className="ans">{reply}</p>}
+      {chips.length > 0 && status && <>
+        {!data.entries.length && !data.chapters.length && !data.incomplete && <p className="dim">{chips.length > 1 ? "Tap a filter above to take it off." : "Try fewer words, or a different one."}</p>}
+        <Units entries={data.entries} today={today} label="Matches" />
+        {narrow.length > 0 && <div className="wrap narrow-by"><small>Narrow it</small>{narrow.map((t) => <button key={t} className="chip" onClick={() => setText(`${query.replace(/\?$/, "")} ${t}`)}>{t}</button>)}</div>}
+        <form className="wrap follow" onSubmit={(e) => {
+          e.preventDefault(); if (!follow.trim()) return;
+          window.history.pushState(null, "", `/search/?q=${encodeURIComponent(follow.trim())}&previous=${encodeURIComponent(previous || query)}`);
+          setFollow("");
+        }}><input className="box" aria-label="Follow-up question" placeholder="Ask about these, like “what about last week?”" value={follow} maxLength={300} onChange={(e) => setFollow(e.target.value)} /><button className="btn" disabled={!follow.trim()}>Ask</button></form>
+        <div className="cols"><EntryRows key={`${query}${without}`} entries={data.entries} today={today} />
+          <aside>{data.chapters.length > 0 && <section><h2>Chapters</h2><ChapterLines chapters={data.chapters} today={today} /></section>}
+            {also.length > 0 && <section><h2>Also there</h2><People names={also.slice(0, 10)} /></section>}</aside></div>
+      </>}
     </>}
   </>;
 }

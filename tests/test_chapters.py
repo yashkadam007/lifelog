@@ -17,23 +17,23 @@ def titles(api, chapter_id):
 
 
 def test_one_run_counts_in_two_chapters(api, add, chapter):
-    japan = chapter("Japan", "2026-10-12", "2026-10-26")
+    norway = chapter("Norway", "2026-10-12", "2026-10-26")
     training = chapter(
         "Half marathon", "2026-08-01", "2026-12-06", "habit", rule_category="exercise", rule_word="run"
     )
-    add("Imperial Palace", day="2026-10-13", category="exercise", activity="run", distance_km=10)
-    add("Ramen", day="2026-10-12", category="food")
+    add("Royal Palace", day="2026-10-13", category="exercise", activity="run", distance_km=10)
+    add("Waffles", day="2026-10-12", category="food")
     add("Gym", day="2026-10-20", category="exercise", activity="gym")
-    assert titles(api, japan) == ["Ramen", "Imperial Palace", "Gym"]
-    assert titles(api, training) == ["Imperial Palace"]
+    assert titles(api, norway) == ["Waffles", "Royal Palace", "Gym"]
+    assert titles(api, training) == ["Royal Palace"]
     detail = api.get(f"/api/chapters/{training}").json()
     assert detail["entries"][0]["distance_km"] == 10
     assert "weekly_km" not in detail and "run_km" not in detail["summary"]
-    assert [c["title"] for c in detail["overlapping"]] == ["Japan"]
+    assert [c["title"] for c in detail["overlapping"]] == ["Norway"]
 
 
 def test_a_project_without_a_rule_collects_nothing_by_itself(api, add, chapter):
-    project = chapter("Learning Japanese", "2026-06-01", "2026-12-01", "project")
+    project = chapter("Learning Norwegian", "2026-06-01", "2026-12-01", "project")
     entry = add("Lesson")
     assert titles(api, project) == []
     url = f"/api/chapters/{project}/entries/{entry['id']}"
@@ -70,33 +70,33 @@ def test_a_chapter_keeps_the_words_it_came_from(api, chapter):
 
 
 def test_nesting_rules(api, chapter):
-    japan = chapter(
-        "Japan",
+    norway = chapter(
+        "Norway",
         "2026-10-12",
         "2026-10-26",
-        stops=[{"title": "Tokyo", "start_day": "2026-10-12", "end_day": "2026-10-16"}],
+        stops=[{"title": "Oslo", "start_day": "2026-10-12", "end_day": "2026-10-16"}],
     )
-    child = api.get(f"/api/chapters/{japan}").json()["children"][0]
-    assert child["title"] == "Tokyo"
+    child = api.get(f"/api/chapters/{norway}").json()["children"][0]
+    assert child["title"] == "Oslo"
     late = {
         "title": "Osaka",
         "type": "trip",
         "start_day": "2026-10-23",
         "end_day": "2026-10-30",
-        "parent_id": japan,
+        "parent_id": norway,
     }
     assert api.post("/api/chapters", json=late).status_code == 422
     cycle = {
-        "title": "Japan",
+        "title": "Norway",
         "type": "trip",
         "start_day": "2026-10-12",
         "end_day": "2026-10-16",
         "parent_id": child["id"],
     }
-    assert api.put(f"/api/chapters/{japan}", json=cycle).status_code == 422
-    shorter = {"title": "Japan", "type": "trip", "start_day": "2026-10-14", "end_day": "2026-10-26"}
-    assert api.put(f"/api/chapters/{japan}", json=shorter).status_code == 422
-    assert api.get(f"/api/chapters/{japan}").json()["chapter"]["start_day"] == "2026-10-12"
+    assert api.put(f"/api/chapters/{norway}", json=cycle).status_code == 422
+    shorter = {"title": "Norway", "type": "trip", "start_day": "2026-10-14", "end_day": "2026-10-26"}
+    assert api.put(f"/api/chapters/{norway}", json=shorter).status_code == 422
+    assert api.get(f"/api/chapters/{norway}").json()["chapter"]["start_day"] == "2026-10-12"
 
 
 def test_deleting_a_chapter_keeps_what_was_in_it(api, add, chapter):

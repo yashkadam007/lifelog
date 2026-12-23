@@ -10,7 +10,7 @@ from lifelog.crud import categories as category_crud
 from lifelog.crud import preferences as preference_crud
 from lifelog.db.models import CategoryRow, Preferences, new_id
 from lifelog.errors import Invalid
-from lifelog.vocabulary import COLOURS, Category, Overlap
+from lifelog.vocabulary import COLOURS, ICONS, Category, Overlap
 
 # Workouts from Fitlog need the first, and anything without a home needs the second.
 KEPT = {Category.EXERCISE, Category.OTHER}
@@ -19,6 +19,7 @@ KEPT = {Category.EXERCISE, Category.OTHER}
 class CategoryInput(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     colour: str
+    icon: str | None = None  # keeps the one it has
     words: str = Field(default="", max_length=1000)
 
 
@@ -81,9 +82,12 @@ def _apply(db: Session, category: CategoryRow, item: CategoryInput) -> None:
         raise Invalid("Give it a name.")
     if item.colour not in COLOURS:
         raise Invalid("Choose one of the colours shown.")
+    if item.icon and item.icon not in ICONS:
+        raise Invalid("Choose one of the icons shown.")
     with db.no_autoflush:
         same = category_crud.named(db, name)
     if same and same.key != category.key:
         raise Invalid(f"There's already a category called {same.name}.")
     category.name, category.colour = name, item.colour
+    category.icon = item.icon or category.icon or "other"
     category.words = " ".join(re.findall(r"[^\W_]+", item.words.lower()))

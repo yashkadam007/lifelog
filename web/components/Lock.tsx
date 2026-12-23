@@ -12,6 +12,6 @@ export function Lock({ opened }: { opened: () => void }) {
     <h1>Life Log</h1>
     <input aria-label="Passcode" type="password" autoFocus autoComplete="current-password" maxLength={64} value={passcode} placeholder="Passcode" onChange={(e) => setPasscode(e.target.value)} />
     {error && <p className="notice" role="alert">{error}</p>}
-    <button className="primary" disabled={!passcode}>Unlock</button>
+    <button className="btn solid" disabled={!passcode}>Unlock</button>
   </form>;
 }

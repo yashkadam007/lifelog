@@ -30,7 +30,7 @@ The [roadmap](ROADMAP.md) describes each feature and how to verify it. Remove it
 - [ ] Answer conversational questions, compare periods and show personal records.
 - [ ] Add a memories feed and related memories.
 - [ ] Build weekly, monthly and annual recaps with optional AI reflections.
-- [ ] Add milestones, a heatmap and trends in time spent by category.
+- [ ] Add milestones.
 
 ## [6. Imports, places and travel](ROADMAP.md#6-imports-places-and-travel)
 

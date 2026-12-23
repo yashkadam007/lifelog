@@ -33,13 +33,13 @@ class PersonCard:
     trip_days: int
     last_day: date | None  # of an entry or a trip, whichever is later
     chapters: list[Chapter]  # newest first, including those still to come
+    months: list[tuple[str, int]]  # days together in each of the last twelve, oldest first
 
 
 @dataclass
 class PersonDetail(PersonCard):
     today: date
     first_day: date | None
-    months: list[tuple[str, int]]  # the last twelve, oldest first
     together: list[tuple[str, int]]  # times per category
     also: list[tuple[str, int]]
     places: list[tuple[str, int]]
@@ -63,16 +63,10 @@ def detail(db: Session, key: str) -> PersonDetail:
     trips, days = travelled(chapters, today)
     also = Counter(dict(history.History(entries, chapters, date.min, today).summary("split").people))
     outer = outermost(entries)
-    labels = [
-        f"{y}-{m + 1:02}"
-        for y, m in (divmod(today.year * 12 + today.month - 1 - n, 12) for n in range(11, -1, -1))
-    ]
-    months = Counter(e.day.isoformat()[:7] for e in outer)
     return PersonDetail(
         **vars(_card(person, entries, chapters, today)),
         today=today,
         first_day=min([*days, *(e.day for e in entries[:1])], default=None),
-        months=[(label, months[label]) for label in labels],
         together=Counter(e.category for e in outer).most_common(),
         also=[(name, n) for name, n in also.most_common() if name != person.name][:8],
         places=Counter(e.place.name for e in [*entries, *trips] if e.place).most_common(8),
@@ -125,4 +119,5 @@ def _card(person: Person, entries: list[Entry], chapters: list[Chapter], today: 
         trip_days=len(days),
         last_day=max([*days, *(e.day for e in entries[-1:])], default=None),
         chapters=chapters,
+        months=history.by_month(days | {e.day for e in entries}, today),
     )

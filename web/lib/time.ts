@@ -45,7 +45,7 @@ export const periodName = (label: string) => label.length === 7 ? show(`${label}
 
 export function awayText(day: string, today: string) {
   const away = daysBetween(day, today);
-  if (away <= 1) return away === 0 ? "today" : away === 1 ? "yesterday" : `in ${-away} days`;
+  if (away <= 1) return away === 0 ? "today" : away === 1 ? "yesterday" : away === -1 ? "tomorrow" : `in ${-away} days`;
   if (away < 14) return `${away} days ago`;
   if (away < 60) return `${Math.floor(away / 7)} weeks ago`;
   return away < 730 ? `${Math.floor(away / 30.44)} months ago` : `${Math.floor(away / 365.25)} years ago`;
@@ -57,6 +57,22 @@ export function dateRange(start: string, end: string | null) {
   if (start.slice(0, 7) === end.slice(0, 7)) return `${Number(start.slice(8))} – ${dayMonthYear(end)}`;
   return `${start.slice(0, 4) === end.slice(0, 4) ? dayMonth(start) : dayMonthYear(start)} – ${dayMonthYear(end)}`;
 }
+
+/** "19 to 26 December". The year only shows when it isn't this one. */
+export function span(start: string, end: string | null, today: string) {
+  const year = (day: string) => day.slice(0, 4) === today.slice(0, 4) ? "" : ` ${day.slice(0, 4)}`;
+  const name = (day: string) => show(day, { day: "numeric", month: "long" }) + year(day);
+  if (!end) return `since ${name(start)}`;
+  if (start === end) return name(start);
+  if (start.slice(0, 7) === end.slice(0, 7)) return `${Number(start.slice(8))} to ${name(end)}`;
+  return `${show(start, { day: "numeric", month: "short" })}${start.slice(0, 4) === end.slice(0, 4) ? "" : year(start)} to ${name(end)}`;
+}
+export const fullDay = (day: string, today: string) => show(day, { weekday: "long", day: "numeric", month: "long", ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }) });
+export const weekdayShort = (day: string) => show(day, { weekday: "short" });
+/** "December", or "December 2024" in another year. */
+export const monthOf = (day: string, today: string) => show(day, { month: "long", ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }) });
+export const daysFrom = (start: string, count: number) => Array.from({ length: count }, (_, i) => addDays(start, i));
+export const daysInMonth = (month: string) => daysBetween(`${month}-01`, addMonths(`${month}-01`, 1));
 
 export function clock(minutes: number, withHalf = true) {
   const m = ((minutes % 1440) + 1440) % 1440;

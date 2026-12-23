@@ -13,7 +13,7 @@ from lifelog.crud import tasks as task_crud
 from lifelog.db.models import Chapter, Entry, Task
 from lifelog.errors import Invalid
 from lifelog.services import history, sync, tasks
-from lifelog.services.summaries import Summary, spans
+from lifelog.services.summaries import Summary, days_by_category, spans
 from lifelog.timeline import DAY, Span, covered, gaps
 from lifelog.vocabulary import Status
 
@@ -48,6 +48,7 @@ class Range:
     chapters: list[Chapter]
     tasks: list[Task]
     summary: Summary
+    days: dict[date, dict[str, int]]  # minutes per category, for each logged day
 
 
 def day(db: Session, on: date | None) -> Day:
@@ -131,7 +132,7 @@ def between(db: Session, start: date, end: date) -> Range:
     if not timedelta(0) <= end - start <= timedelta(days=62):
         raise Invalid("Ask for between one day and two months.")
     window = history.read(db, start, end)
-    entries = window.entries
+    entries, overlap = window.entries, preference_crud.get(db).overlap
     sync.measurements(entries)
     return Range(
         start=start,
@@ -140,5 +141,6 @@ def between(db: Session, start: date, end: date) -> Range:
         entries=entries,
         chapters=window.chapters,
         tasks=task_crud.open_tasks(db, start=start, end=end),
-        summary=window.summary(preference_crud.get(db).overlap),
+        summary=window.summary(overlap),
+        days=days_by_category(window.done, overlap),
     )

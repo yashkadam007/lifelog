@@ -290,6 +290,7 @@ class CategoryRow(Base):
     key: Mapped[str] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(collation="NOCASE"), unique=True)
     colour: Mapped[str]
+    icon: Mapped[str] = mapped_column(default="other", server_default="other")
     words: Mapped[str] = mapped_column(Text, default="")
     position: Mapped[int]
 

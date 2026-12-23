@@ -10,15 +10,8 @@ from lifelog.crud import preferences as preference_crud
 from lifelog.db.models import Chapter, Entry
 from lifelog.services import history
 from lifelog.services.history import travelled
-from lifelog.services.summaries import Summary, minutes, spans
+from lifelog.services.summaries import Summary, days_by_category, minutes, spans
 from lifelog.timeline import within_hours
-
-
-@dataclass
-class Period:
-    label: str  # "2026-03", or "2026" when looking at everything
-    entries: int
-    minutes: int
 
 
 @dataclass
@@ -37,7 +30,7 @@ class Year:
     end: date  # today, if the year isn't over
     summary: Summary
     overlap: str
-    periods: list[Period]
+    days: dict[date, dict[str, int]]  # minutes per category, for each logged day
     chapters: list[Chapter]
     days_away: int
     new_places: int
@@ -61,10 +54,6 @@ def year(db: Session, which: int | None) -> Year:
     first_visits = [v[0] for group in timeline.by_place().values() if (v := group.visits())]
     waking = ((end - start).days + 1) * (preferences.waking_end - preferences.waking_start)
     awake = within_hours(spans(entries, start), preferences.waking_start, preferences.waking_end)
-    labels = [f"{which}-{month:02}" for month in range(1, 13)] if which else [str(y) for y in years]
-    by_label: dict[str, list[Entry]] = {label: [] for label in labels}
-    for entry in entries:
-        by_label[entry.day.isoformat()[: len(labels[0])]].append(entry)
     return Year(
         year=which,
         years=years,
@@ -72,7 +61,7 @@ def year(db: Session, which: int | None) -> Year:
         end=end,
         summary=summary,
         overlap=preferences.overlap,
-        periods=[Period(k, len(v), minutes(v)) for k, v in by_label.items()],
+        days=days_by_category(entries, preferences.overlap),
         chapters=chapters,
         days_away=summary.trip_days,
         new_places=sum(start <= day <= end for day in first_visits),

@@ -1,6 +1,6 @@
 """One read of the timeline. Calendar can show plans; reports use completed events and elapsed trip days."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -82,6 +82,14 @@ class History:
     def chapter(self, chapter: Chapter) -> "History":
         # Membership choices can pull entries in from outside the chapter dates.
         return History([e for e in self.entries if includes(chapter, e)], [chapter], self.start, self.through)
+
+
+def by_month(days: set[date], today: date) -> list[tuple[str, int]]:
+    """Days in each of the last twelve months, oldest first."""
+    counts = Counter(day.isoformat()[:7] for day in days)
+    last = today.year * 12 + today.month - 1
+    labels = [f"{n // 12}-{n % 12 + 1:02}" for n in range(last - 11, last + 1)]
+    return [(label, counts[label]) for label in labels]
 
 
 def group_people(

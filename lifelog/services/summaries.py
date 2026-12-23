@@ -65,6 +65,14 @@ def category_minutes(entries: Iterable[Entry], overlap: str) -> dict[str, int]:
     return {k: round(v) for k, v in totals.most_common()}
 
 
+def days_by_category(entries: Iterable[Entry], overlap: str) -> dict[date, dict[str, int]]:
+    """Each logged day's minutes per category. Time past midnight stays with the day it began."""
+    grouped: dict[date, list[Entry]] = {}
+    for entry in entries:
+        grouped.setdefault(entry.day, []).append(entry)
+    return {day: category_minutes(group, overlap) for day, group in grouped.items()}
+
+
 def people_counts(entries: Iterable[Entry]) -> list[tuple[str, int]]:
     """How many times each person was there, counting an outing and what happened inside it once."""
     seen: dict[str, set[str]] = {}

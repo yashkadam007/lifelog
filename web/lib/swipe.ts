@@ -11,7 +11,7 @@ export function useSwipe(left: () => void, right: () => void) {
         e.touches.length === 1 &&
         t.clientX > 25 &&
         t.clientX < innerWidth - 25 &&
-        !(e.target as Element).closest("input,select,textarea,.task-edit")
+        !(e.target as Element).closest("input,select,textarea,.edit")
           ? { x: t.clientX, y: t.clientY }
           : null;
     },

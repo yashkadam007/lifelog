@@ -42,7 +42,10 @@ export interface DayView {
   gaps: { start: number; end: number }[]; on_this_day: Entry[];
 }
 
-export interface RangeView { start: string; end: string; today: string; entries: Entry[]; chapters: Chapter[]; tasks: Task[]; summary: Summary }
+/** Minutes per category on each logged day. */
+export type Days = Record<string, Record<Category, number>>;
+
+export interface RangeView { start: string; end: string; today: string; entries: Entry[]; chapters: Chapter[]; tasks: Task[]; summary: Summary; days: Days }
 
 export interface EntryDetail {
   entry: Entry; parent: Entry | null; inside: Entry[]; chapters: Chapter[]; before: Entry | null; after: Entry | null; overlaps: Entry[];
@@ -74,7 +77,7 @@ export interface AppStatus {
 
 export const CHAPTER_TYPES: Record<ChapterType, string> = { trip: "Trip", home: "Home visit", project: "Project", habit: "Habit" };
 
-export interface CategoryInfo { key: string; name: string; colour: string; words: string }
+export interface CategoryInfo { key: string; name: string; colour: string; icon: string; words: string }
 export type Overlap = "split" | "both";
 export interface Repeat { every: number; unit: "day"|"week"|"month"|"year"; basis: "scheduled"|"completed"; anchor?: number|null }
 export interface Schedule { deadline?: string|null; reminder_day?: string|null; reminder_min?: number|null; repeat?: Repeat|null }
@@ -103,17 +106,19 @@ export interface SearchResults {
 
 export interface YearView {
   year: number | null; years: number[]; start: string; end: string; summary: Summary; overlap: Overlap; chapters: Chapter[];
-  periods: { label: string; entries: number; minutes: number; run_km: number }[];
+  days: Days;
   days_away: number; new_places: number; waking_share: number; people: { name: string; times: number; minutes: number; trip_days: number }[];
 }
 
+/** Days in each of the last twelve months, oldest first: ["2026-03", 4]. */
+export type Months = [string, number][];
 export interface Person { id: string; name: string; relation: string; note: string }
-export interface PersonCard { person: Person; times: number; minutes: number; last: Entry | null; often: string[]; trips: number; trip_days: number; last_day: string | null; chapters: Chapter[] }
+export interface PersonCard { person: Person; times: number; minutes: number; last: Entry | null; often: string[]; trips: number; trip_days: number; last_day: string | null; chapters: Chapter[]; months: Months }
 export interface PersonDetail extends PersonCard {
-  today: string; first_day: string | null; months: [string, number][]; together: [string, number][]; also: [string, number][]; places: [string, number][]; entries: Entry[];
+  today: string; first_day: string | null; together: [string, number][]; also: [string, number][]; places: [string, number][]; entries: Entry[];
 }
 
 export interface AtlasPlace extends Place { parent_id: string | null }
-export interface PlaceCard { place: AtlasPlace; visits: number; trips: number; days: number; minutes: number; first_day: string | null; last_day: string | null }
-export interface Atlas { today: string; places: PlaceCard[]; foods: { name: string; times: number; last: Entry }[] }
+export interface PlaceCard { place: AtlasPlace; visits: number; trips: number; days: number; minutes: number; first_day: string | null; last_day: string | null; category: Category | null; months: Months }
+export interface Atlas { today: string; places: PlaceCard[]; foods: { name: string; times: number; last: Entry; usual: string | null }[] }
 export interface PlaceDetail extends PlaceCard { today: string; around: AtlasPlace[]; children: PlaceCard[]; entries: Entry[]; foods: [string, number][]; people: [string, number][]; chapters: Chapter[] }
