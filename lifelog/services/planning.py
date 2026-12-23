@@ -7,9 +7,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from lifelog.config import get_settings
-from lifelog.crud import entries, preferences, tasks
+from lifelog.crud import preferences, tasks
 from lifelog.db.models import Task
 from lifelog.errors import Invalid
+from lifelog.services import history
 from lifelog.timeline import DAY, Span, gaps
 
 
@@ -33,7 +34,7 @@ def options(db: Session, day: date) -> Options:
     end = settings.waking_end
     occupied = []
     untimed = []
-    for e in entries.between(db, day - timedelta(days=1), day):
+    for e in history.read(db, day - timedelta(days=1), day).entries:
         if e.status == "skipped":
             continue
         offset = (e.day - day).days * DAY

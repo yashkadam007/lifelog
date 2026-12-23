@@ -14,8 +14,8 @@ from lifelog.crud import names as name_crud
 from lifelog.crud import preferences as preference_crud
 from lifelog.db.models import Chapter, ChapterChoice, Entry
 from lifelog.errors import Invalid
-from lifelog.services.membership import includes
-from lifelog.services.summaries import Summary, summarise, weekly_run_km
+from lifelog.services import history, sync
+from lifelog.services.summaries import Summary
 from lifelog.vocabulary import ChapterType
 
 
@@ -59,7 +59,6 @@ class ChapterDetail(ChapterCard):
     parent: Chapter | None
     entries: list[Entry]
     overlapping: list[Chapter]
-    weekly_km: list[tuple[date, float]]
 
 
 def create(db: Session, item: NewChapter) -> Chapter:
@@ -105,15 +104,13 @@ def choose(db: Session, chapter_id: str, entry_id: str, included: bool | None) -
 
 
 def cards(db: Session) -> list[ChapterCard]:
-    chapters = chapter_crud.everything(db)
-    entries = (
-        entry_crud.between(db, min((c.start_day for c in chapters), default=None), None) if chapters else []
-    )
+    timeline = history.read(db)
+    chapters = timeline.chapters
     overlap = preference_crud.get(db).overlap
     return [
         ChapterCard(
             c,
-            summarise((e for e in entries if includes(c, e)), overlap),
+            timeline.chapter(c).summary(overlap),
             [x for x in chapters if x.parent_id == c.id],
         )
         for c in chapters
@@ -123,32 +120,26 @@ def cards(db: Session) -> list[ChapterCard]:
 def detail(db: Session, chapter_id: str) -> ChapterDetail:
     chapter = chapter_crud.get(db, chapter_id)
     today = get_settings().now().date()
-    chosen = {c.entry_id for c in chapter.choices if c.included}
-    entries = [e for e in entry_crud.between(db, chapter.start_day, chapter.end_day) if includes(chapter, e)]
-    present = {e.id for e in entries}
-    for entry_id in chosen - present:  # pinned in from outside the dates
-        found = db.get(Entry, entry_id)
-        if found and found.deleted_at is None:
-            entries.append(found)
-    entries.sort(key=lambda e: (e.day, e.start_min if e.start_min is not None else -1))
+    timeline = history.read(db)
+    selected = timeline.chapter(chapter)
+    entries = selected.entries
+    sync.measurements(entries)
     children = chapter_crud.children(db, chapter_id)
     family = {chapter.id, chapter.parent_id, *(c.id for c in children)}
-    last = max(min(chapter.end_day or today, today), chapter.start_day)
     return ChapterDetail(
         chapter=chapter,
-        summary=summarise(entries, preference_crud.get(db).overlap),
+        summary=selected.summary(preference_crud.get(db).overlap),
         children=children,
         today=today,
         parent=chapter_crud.get(db, chapter.parent_id) if chapter.parent_id else None,
         entries=entries,
         overlapping=[
             c
-            for c in chapter_crud.touching(db, chapter.start_day, chapter.end_day or today)
+            for c in history.read(db, chapter.start_day, chapter.end_day or today).chapters
             if c.id not in family
         ]
         if chapter.start_day <= (chapter.end_day or today)
         else [],
-        weekly_km=weekly_run_km(entries, chapter.start_day, last),
     )
 
 
@@ -165,13 +156,18 @@ def _apply(db: Session, chapter: Chapter, item: ChapterInput) -> None:
             if above.id == chapter.id:
                 raise Invalid("A chapter can't sit inside itself.")
             above = chapter_crud.get(db, above.parent_id) if above.parent_id else None
-    chapter.title, chapter.type = item.title.strip(), item.type
+    chapter.title = item.title.strip()
+    chapter.timezone = chapter.timezone or get_settings().timezone
+    chapter.category = "travel" if item.type in ("trip", "home") else "other"
+    chapter.status = "happened"
     chapter.start_day, chapter.end_day, chapter.parent_id = item.start_day, item.end_day, item.parent_id
-    chapter.rule_category, chapter.rule_word = (
-        item.rule_category,
-        (item.rule_word or "").strip().lower() or None,
+    chapter.details = dict(
+        type=item.type,
+        rule_category=item.rule_category,
+        rule_word=(item.rule_word or "").strip().lower() or None,
+        goal=item.goal.strip(),
     )
-    chapter.goal, chapter.note = item.goal.strip(), item.note.strip()
+    chapter.note = item.note.strip()
     with db.no_autoflush:
         chapter.place = name_crud.place(db, item.place)
         chapter.people = name_crud.people(db, item.people)

@@ -95,6 +95,8 @@ export default function EntryPage() {
         {(data.before || data.after || data.overlaps.length > 0) && <section className="panel"><h2>Around this</h2>
           {([["Before", data.before], ...data.overlaps.map((o) => ["At the same time", o]), ["After", data.after]] as [string, Entry | null][]).map(([label, e]) => e && <Link className="line" key={label + e.id} href={`/entry/?id=${e.id}`}><small>{label}</small><span>{entryName(e)}</span></Link>)}</section>}
         {(Object.keys(entry.fields).length > 0 || entry.source !== "manual") && <section className="panel"><h2>Details</h2>
+          {entry.source === "fitlog" && !entry.workout_fields && <p className="hint">Fitlog details are temporarily unavailable.</p>}
+          {Object.entries(entry.workout_fields ?? {}).map(([k,v]) => <div className="line" key={k}><small>{k}</small><span>{v}</span></div>)}
           {Object.entries(entry.fields).map(([k, v]) => <div className="line" key={k}><small>{k}</small><span>{v}</span></div>)}
           {entry.source === "fitlog" && <div className="line"><small>From</small>{status?.fitlog_url ? <a href={status.fitlog_url}>Fitlog</a> : <span>Fitlog</span>}</div>}</section>}
       </aside>

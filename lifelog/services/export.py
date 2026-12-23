@@ -7,12 +7,11 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from lifelog.crud import categories as category_crud
-from lifelog.crud import chapters as chapter_crud
-from lifelog.crud import entries as entry_crud
 from lifelog.crud import names as name_crud
 from lifelog.crud import review
 from lifelog.crud import tasks as task_crud
 from lifelog.db.models import Entry
+from lifelog.services import history, sync
 from lifelog.services.membership import includes
 
 
@@ -42,6 +41,7 @@ def _row(entry: Entry, chapters: list[str], categories: dict[str, str]) -> dict[
         "note": entry.note,
         "said": entry.said,
         "fields": entry.fields,
+        "workout": entry.workout_fields,
         "source": entry.source,
         "source_id": entry.source_id,
         "starred": entry.starred,
@@ -50,7 +50,9 @@ def _row(entry: Entry, chapters: list[str], categories: dict[str, str]) -> dict[
 
 
 def as_json(db: Session) -> dict[str, Any]:
-    chapters = chapter_crud.everything(db)
+    timeline = history.read(db)
+    chapters = timeline.chapters
+    sync.measurements(timeline.entries)
     categories = {c.key: c.name for c in category_crud.everything(db)}
     titles = {c.id: c.title for c in chapters}
     return {
@@ -58,7 +60,7 @@ def as_json(db: Session) -> dict[str, Any]:
         "day_notes":[{"day":j.day.isoformat(),"note":j.note} for j in review.notes(db) if j.note],
         "entries": [
             _row(e, [c.title for c in chapters if includes(c, e)], categories)
-            for e in entry_crud.between(db, None, None)
+            for e in timeline.entries
         ],
         "chapters": [
             {

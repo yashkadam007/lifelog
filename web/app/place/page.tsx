@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Dialog } from "@/components/Dialog";
 import { count, EntryList, PersonChip, Problem, Stat, TripList } from "@/components/Views";
 import { announceChange, api, useApi } from "@/lib/api";
-import { awayText, dayMonthYear, hoursText, km } from "@/lib/time";
+import { awayText, dayMonthYear, hoursText } from "@/lib/time";
 import type { Atlas, Place, PlaceDetail } from "@/lib/types";
 
 function EditPlace({ place, close }: { place: Place; close: () => void }) {
@@ -38,7 +38,7 @@ export default function PlacePage() {
   return <>
     <p className="crumbs"><Link href="/atlas/">Atlas</Link>{data.around.map((p) => <span key={p.id}> › <Link href={`/place/?id=${p.id}`}>{p.name}</Link></span>)}</p>
     <header className="head"><div><h1>{place.name}</h1><span>{data.last_day ? `last visit ${awayText(data.last_day, today)}` : "No visits yet"}</span></div><div className="head-tools"><button className="button" onClick={() => setEditing(true)}>Edit or merge</button></div></header>
-    <div className="stats">{data.visits > 0 || !data.trips ? <Stat value={data.visits} label={data.visits === 1 ? "visit" : "visits"} /> : <Stat value={data.trips} label={data.trips === 1 ? "trip" : "trips"} />}<Stat value={data.minutes ? hoursText(data.minutes) : "–"} label="in total" /><Stat value={data.run_km ? km(data.run_km) : data.days} label={data.run_km ? "run" : data.days === 1 ? "day" : "days"} /><Stat value={data.first_day?.slice(0, 4) ?? "–"} label={data.first_day ? `first visit, ${dayMonthYear(data.first_day).replace(/ \d{4}$/, "")}` : "first visit"} /></div>
+    <div className="stats">{data.visits > 0 || !data.trips ? <Stat value={data.visits} label={data.visits === 1 ? "visit" : "visits"} /> : <Stat value={data.trips} label={data.trips === 1 ? "trip" : "trips"} />}<Stat value={data.minutes ? hoursText(data.minutes) : "–"} label="in total" /><Stat value={data.days} label={data.days === 1 ? "day" : "days"} /><Stat value={data.first_day?.slice(0, 4) ?? "–"} label={data.first_day ? `first visit, ${dayMonthYear(data.first_day).replace(/ \d{4}$/, "")}` : "first visit"} /></div>
     <div className="columns">
       <div className="stack"><TripList chapters={data.chapters} title={data.trips ? `Trips here · ${data.trips}` : "Trips here"} />{data.entries.length > 0 && <EntryList entries={data.entries} few={20} />}</div>
       <aside>

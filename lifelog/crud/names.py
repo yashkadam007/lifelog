@@ -3,7 +3,7 @@
 from sqlalchemy import delete, insert, select, update
 from sqlalchemy.orm import Session
 
-from lifelog.db.models import Chapter, Entry, Label, Person, Place, chapter_people, entry_people
+from lifelog.db.models import Label, Log, Person, Place, log_people
 from lifelog.errors import NotFound
 
 
@@ -89,14 +89,11 @@ def everyone(db: Session) -> list[Person]:
 
 def merge_people(db: Session, *, gone: Person, kept: Person) -> None:
     """Move every link to `kept`, skipping entries that already have both."""
-    for table, column in (
-        (entry_people, entry_people.c.entry_id),
-        (chapter_people, chapter_people.c.chapter_id),
-    ):
-        already = select(column).where(table.c.person_id == kept.id)
-        rows = db.scalars(select(column).where(table.c.person_id == gone.id, column.not_in(already))).all()
-        if rows:
-            db.execute(insert(table), [{column.name: row, "person_id": kept.id} for row in rows])
+    column = log_people.c.log_id
+    already = select(column).where(log_people.c.person_id == kept.id)
+    rows = db.scalars(select(column).where(log_people.c.person_id == gone.id, column.not_in(already))).all()
+    if rows:
+        db.execute(insert(log_people), [{"log_id": row, "person_id": kept.id} for row in rows])
     db.execute(delete(Person).where(Person.id == gone.id))
     db.expire_all()
 
@@ -113,8 +110,7 @@ def every_place(db: Session) -> list[Place]:
 
 
 def merge_places(db: Session, *, gone: Place, kept: Place) -> None:
-    db.execute(update(Entry).where(Entry.place_id == gone.id).values(place_id=kept.id))
-    db.execute(update(Chapter).where(Chapter.place_id == gone.id).values(place_id=kept.id))
+    db.execute(update(Log).where(Log.place_id == gone.id).values(place_id=kept.id))
     db.execute(update(Place).where(Place.parent_id == gone.id).values(parent_id=kept.id))
     db.execute(delete(Place).where(Place.id == gone.id))
     db.expire_all()

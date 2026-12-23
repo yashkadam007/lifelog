@@ -9,7 +9,7 @@ from lifelog.crud import sync_states as sync_crud
 from lifelog.db.models import Entry, utcnow
 from lifelog.errors import LifelogError, Unavailable
 from lifelog.services.entries import set_time
-from lifelog.sources.fitlog import FitlogSource, Workout
+from lifelog.sources.fitlog import FitlogSource, Result, Workout
 from lifelog.vocabulary import Category, Status
 
 FITLOG = "fitlog"
@@ -20,6 +20,22 @@ def fitlog_source() -> FitlogSource:
     if settings.fitlog_socket is None:
         raise Unavailable("Fitlog isn't connected on this server.")
     return FitlogSource(settings.fitlog_socket, host=settings.fitlog_host)
+
+
+def measurements(entries: list[Entry], bounds: dict[str, float] | None = None) -> Result | None:
+    """Read measurements in one request and keep them only for the current response."""
+    linked = {e.source_id: e for e in entries if e.source == FITLOG and e.source_id}
+    if not linked:
+        return Result(details={}, matches=[], total_km=0)
+    try:
+        result = fitlog_source().query(list(linked), bounds or {})
+    except Unavailable:
+        return None
+    for key, details in result.details.items():
+        entry = linked[key]
+        entry.workout_km = details.km
+        entry.workout_fields = details.display()
+    return result
 
 
 def paused(db: Session) -> bool:
@@ -40,13 +56,15 @@ def apply_workouts(db: Session, workouts: list[Workout]) -> int:
     existing = entry_crud.from_source(db, FITLOG)
     if not workouts and existing:
         raise Unavailable("Fitlog returned no workouts, so nothing was changed.")
+    if len({w.id for w in workouts}) != len(workouts):
+        raise Unavailable("Fitlog returned duplicate IDs, so nothing was changed.")
     added = 0
     for workout in workouts:
         entry = existing.pop(workout.id, None)
         if entry is None and workout.replaces and (entry := existing.pop(workout.replaces, None)):
             entry.source_id = workout.id  # Fitlog merged the device recording into a manual workout
         if entry is None:
-            entry = Entry(source=FITLOG, source_id=workout.id, note=workout.note, fields=workout.fields)
+            entry = Entry(source=FITLOG, source_id=workout.id)
             db.add(entry)
             added += 1
         elif entry.deleted_by == "source":
@@ -66,9 +84,6 @@ def _copy(workout: Workout, entry: Entry) -> None:
     if workout.activity == "run" and "run" not in title.lower():
         title = f"{title} run"  # "Treadmill" and "Tempo" mean little outside Fitlog
     entry.title, entry.activity, entry.category = title, workout.activity, Category.EXERCISE
-    entry.status, entry.day, entry.distance_km = Status.HAPPENED, workout.day, workout.distance_km
+    entry.status, entry.day = Status.HAPPENED, workout.day
     entry.timezone = entry.timezone or get_settings().timezone
-    # Your own additions to the extra fields survive; Fitlog's are refreshed.
-    if (fields := {**(entry.fields or {}), **workout.fields}) != entry.fields:
-        entry.fields = fields
     set_time(entry, start=workout.start_min, end=None, duration=workout.minutes, part=None)

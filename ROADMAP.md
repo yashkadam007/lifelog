@@ -4,6 +4,10 @@ Lifelog should make three things easy: capture what happened while it's fresh, c
 
 The planning release adds a weekend planner, task details, favourites, faster day navigation, answers in Search and a weekly review. [TODO.md](TODO.md) tracks the work still open, including a second backup location and phone push notifications.
 
+**Shared history** `5.06`: Entries and chapters share one log. People, Atlas, Year, Calendar, Search, reviews and visit history use the same records. Home visits count as trips. Future days and overlapping stops add no extra time.
+
+**Training history** `F.04`: Fitlog shows monthly and yearly running distance, longest runs and comparisons. Lifelog reads workout details and distance matches from Fitlog and keeps annotations available offline when Fitlog is unreachable.
+
 **Shipped:** `3A.01`, `3A.02`, `3A.03`, `3A.04`, `3A.05`, `3A.06`, `3A.07`, `3A.08`, `3A.09`, `3A.10`, `3A.11`, `3B.01`, `3B.02`, `3B.03`, `3B.04`, `3B.05`, `3C.01`, `3C.02`, `3C.03`, `3C.04`.
 
 | Stage | What you'll be able to do | Depends on |

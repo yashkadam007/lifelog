@@ -17,7 +17,9 @@ A private log for one person. Read `CONTEXT.md` for the words and `docs/adr/` fo
 
 - Never store a derived fact. Membership, totals and visit counts are worked out when asked for.
 - Category names and colours are data. `Shell` writes each one's `c-<key>` class; use a `tone-` class for anything that isn't a category.
-- Never let Alembic rebuild `entries` (batch mode). Dropping the old table would cascade into every linked person and food.
+- Use `services/history.py` for reports and visit counts. Test the same event on every affected page in `tests/test_history.py`. Check both API schemas and `web/lib/types.ts`.
+- Read [ADR 4](docs/adr/0004-unified-log.md) before changing log storage, visibility, chapter rules or workout sync. Keep Fitlog reads in `services/sync.py`.
+- Never let Alembic rebuild `logs` in batch mode. Dropping the old table would cascade into people, labels, manual choices and workout decisions. Test upgrades with populated links.
 - `services/entries.set_time` is the only code that writes an entry's time.
 - Change a table by adding a migration: `uv run alembic revision --autogenerate -m "..."`.
 - Planned work is in `TODO.md`. Remove an item when it ships.

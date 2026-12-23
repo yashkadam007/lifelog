@@ -172,7 +172,9 @@ def undo_decision(db: Db, item: review.Decision) -> None:
 
 @router.get("/favourites")
 def favourites(db: Db) -> list[EntryOut]:
-    return [EntryOut.model_validate(e) for e in entry_crud.favourites(db)]
+    items = entry_crud.favourites(db)
+    sync.measurements(items)
+    return [EntryOut.model_validate(e) for e in items]
 
 
 @router.get("/shortcuts")
@@ -195,12 +197,18 @@ def deleted_entries(db: Db) -> list[EntryOut]:
 
 @router.get("/entries/{entry_id}")
 def get_entry(db: Db, entry_id: str) -> EntryDetailOut:
-    return EntryDetailOut.model_validate(entries.detail(db, entry_id))
+    item = entries.detail(db, entry_id)
+    sync.measurements(
+        [item.entry, *item.inside, *item.overlaps, *[e for e in (item.before, item.after, item.parent) if e]]
+    )
+    return EntryDetailOut.model_validate(item)
 
 
 @router.patch("/entries/{entry_id}")
 def change_entry(db: Db, entry_id: str, changes: entries.EntryChange) -> EntryOut:
-    return EntryOut.model_validate(entries.change(db, entry_id, changes))
+    entry = entries.change(db, entry_id, changes)
+    sync.measurements([entry])
+    return EntryOut.model_validate(entry)
 
 
 @router.delete("/entries/{entry_id}", status_code=204)
@@ -210,7 +218,9 @@ def delete_entry(db: Db, entry_id: str) -> None:
 
 @router.post("/entries/{entry_id}/restore")
 def restore_entry(db: Db, entry_id: str) -> EntryOut:
-    return EntryOut.model_validate(entries.restore(db, entry_id))
+    entry = entries.restore(db, entry_id)
+    sync.measurements([entry])
+    return EntryOut.model_validate(entry)
 
 
 @router.post("/entries/{entry_id}/finish")

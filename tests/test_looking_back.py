@@ -82,13 +82,12 @@ def test_year(api, log):
         json={"title": "Upland", "type": "trip", "start_day": "2026-11-07", "end_day": "2026-11-20"},
     )
     year = api.get("/api/year?year=2026").json()
-    assert (year["summary"]["entries"], year["runs"], year["summary"]["run_km"], year["days_away"]) == (
+    assert (year["summary"]["entries"], year["summary"]["trips"], year["days_away"]) == (
         3,
         1,
-        18,
         3,
     )
-    assert year["new_places"] == 1  # Riverton itself; Old Mill was new in 2025
+    assert year["new_places"] == 0  # Visiting Old Mill in 2025 also counts for its city and region.
     assert [p["entries"] for p in year["periods"]][9:] == [2, 1, 0]
     assert year["years"] == [2025, 2026] and year["people"][0] == {
         "name": "Alex",

@@ -7,6 +7,7 @@ export type ChapterType = "trip" | "home" | "project" | "habit";
 export interface Place { id: string; name: string; path: string[] }
 
 export interface Entry {
+  workout_fields: Record<string,string> | null;
   reuse: string[]|null;
   updated_at:string;
   starred: boolean;
@@ -29,7 +30,7 @@ export interface Chapter {
 }
 
 export interface Summary {
-  entries: number; logged_minutes: number; run_km: number;
+  entries: number; logged_minutes: number; logged_days:number; trips:number; trip_days:number;
   people: [string, number][]; category_minutes: Record<Category, number>;
 }
 
@@ -50,7 +51,7 @@ export interface EntryDetail {
 
 export interface ChapterCard { chapter: Chapter; summary: Summary; children: Chapter[] }
 export interface ChapterDetail extends ChapterCard {
-  today: string; parent: Chapter | null; entries: Entry[]; overlapping: Chapter[]; weekly_km: [string, number][];
+  today: string; parent: Chapter | null; entries: Entry[]; overlapping: Chapter[];
 }
 
 export interface DraftEntry extends Omit<EntryValues, "note"> { guessed: string[] }
@@ -89,6 +90,7 @@ export interface Options {
 export interface TaskList { today: string; open: Task[]; done: Task[]; due: Task[] }
 
 export interface SearchResults {
+  incomplete:boolean;distance:number|null;
   intent:string|null;count:number;days:number;
   query: {
     strict: string[];
@@ -102,7 +104,7 @@ export interface SearchResults {
 export interface YearView {
   year: number | null; years: number[]; start: string; end: string; summary: Summary; overlap: Overlap; chapters: Chapter[];
   periods: { label: string; entries: number; minutes: number; run_km: number }[];
-  runs: number; days_away: number; new_places: number; waking_share: number; people: { name: string; times: number; minutes: number; trip_days: number }[];
+  days_away: number; new_places: number; waking_share: number; people: { name: string; times: number; minutes: number; trip_days: number }[];
 }
 
 export interface Person { id: string; name: string; relation: string; note: string }
@@ -112,6 +114,6 @@ export interface PersonDetail extends PersonCard {
 }
 
 export interface AtlasPlace extends Place { parent_id: string | null }
-export interface PlaceCard { place: AtlasPlace; visits: number; trips: number; days: number; minutes: number; run_km: number; first_day: string | null; last_day: string | null }
+export interface PlaceCard { place: AtlasPlace; visits: number; trips: number; days: number; minutes: number; first_day: string | null; last_day: string | null }
 export interface Atlas { today: string; places: PlaceCard[]; foods: { name: string; times: number; last: Entry }[] }
 export interface PlaceDetail extends PlaceCard { today: string; around: AtlasPlace[]; children: PlaceCard[]; entries: Entry[]; foods: [string, number][]; people: [string, number][]; chapters: Chapter[] }

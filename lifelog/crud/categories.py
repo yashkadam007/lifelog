@@ -34,4 +34,6 @@ def next_position(db: Session) -> int:
 def move_everything(db: Session, *, old: str, new: str) -> None:
     db.execute(update(Task).where(Task.category == old).values(category=new))
     db.execute(update(Entry).where(Entry.category == old).values(category=new))
-    db.execute(update(Chapter).where(Chapter.rule_category == old).values(rule_category=new))
+    for chapter in db.scalars(select(Chapter)):
+        if chapter.rule_category == old:
+            chapter.details = {**chapter.details, "rule_category": new}

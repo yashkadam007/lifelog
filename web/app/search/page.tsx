@@ -16,14 +16,15 @@ function Answer({data,today}:{data:SearchResults;today:string}) {
   const {intent,summary,first_day,last_day,count,days}=data;
   if(!intent)return null;
   const on=intent==="first"?first_day:intent==="last"?last_day:null;
-  const distance=data.entries.reduce((n,e)=>n+(e.distance_km??0),0);
+  const distance=data.distance;
+  if (data.incomplete && (intent==="distance" || data.query.least_km !== null || data.query.most_km !== null)) return null;
   const answer=on?longDay(on):intent==="days"?`${days} ${days===1?"day":"days"}`:
     intent==="duration"?summary.logged_minutes?duration(summary.logged_minutes):"No recorded duration":
     intent==="distance"?distance?km(distance):"No recorded distance":
     intent==="count"?`${count} ${count===1?"time":"times"}`:"No matching record";
   return <section className="panel answer">
     <strong>{answer}</strong>
-    <small>{on?`${intent==="first"?"First":"Last"} recorded · ${awayText(on,today)}`:`Based on ${summary.entries} completed ${summary.entries===1?"entry":"entries"} in your log.`}</small>
+    <small>{on?`${intent==="first"?"First":"Last"} recorded · ${awayText(on,today)}`:`Based on ${summary.entries} completed ${summary.entries===1?"entry":"entries"} and ${summary.trips} ${summary.trips===1?"trip":"trips"}.`}</small>
     {on&&<Link className="link" href={`/?day=${on}`}>Open day</Link>}
   </section>;
 }
@@ -73,6 +74,7 @@ export default function Search() {
       <div className="row understood"><small>{chips.length ? "Understood as" : "Nothing to look for yet. Try a word, a person, a place or a date."}</small>
         {chips.map(([key, name, value]) => <button key={key} className="chip small" aria-label={`Remove ${name}: ${value}`} onClick={() => setWithout([...without, key])}><small>{name}</small> {value} <Icon name="close" size={12} /></button>)}
         {without.length > 0 && <button className="link" onClick={() => setWithout([])}>Put back</button>}</div>
+      {data.incomplete && <p className="notice">Fitlog details are temporarily unavailable. Distance filters can only check local records.</p>}
       {chips.length>0&&status&&<Answer data={data} today={status.today}/>}
       {chips.length>0&&<form className="row follow" onSubmit={e=>{
         e.preventDefault();if(!follow.trim())return;
@@ -85,11 +87,11 @@ export default function Search() {
       {chips.length > 0 && <div className="columns">
         <div className="stack">
           {data.chapters.map((c) => <Link key={c.id} href={`/chapter/?id=${c.id}`} className="also"><strong>{c.title}</strong><span>{dateRange(c.start_day, c.end_day)}</span></Link>)}
-          {data.entries.length ? <EntryList key={`${query}${without}`} entries={data.entries} /> : <section className="panel empty"><strong>Nothing found</strong><p>{chips.length > 1 ? "Tap one of the filters above to take it off." : "Try fewer words, or a different one."}</p></section>}
+          {data.entries.length ? <EntryList key={`${query}${without}`} entries={data.entries} /> : data.chapters.length || data.incomplete ? null : <section className="panel empty"><strong>Nothing found</strong><p>{chips.length > 1 ? "Tap one of the filters above to take it off." : "Try fewer words, or a different one."}</p></section>}
         </div>
-        {data.entries.length > 0 && <aside>
+        {(data.entries.length > 0 || data.chapters.length > 0) && <aside>
           <div className="stats two"><Stat value={data.summary.entries} label={data.summary.entries === 1 ? "entry" : "entries"} /><Stat value={hoursText(data.summary.logged_minutes)} label="in total" />
-            {data.summary.run_km > 0 && <Stat value={km(data.summary.run_km)} label="run" />}{data.first_day && <Stat value={data.first_day.slice(0, 4)} label="first one" />}</div>
+            {data.summary.trip_days > 0 && <Stat value={data.summary.trip_days} label="days on trips" />}{data.first_day && <Stat value={data.first_day.slice(0, 4)} label="first one" />}</div>
           {others.length > 0 && <section className="panel"><h2>Also there</h2><div className="row">{others.slice(0, 10).map(([name, n]) => <PersonChip key={name} name={name} count={n} />)}</div></section>}
         </aside>}
       </div>}

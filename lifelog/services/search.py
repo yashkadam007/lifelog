@@ -8,14 +8,13 @@ from sqlalchemy.orm import Session
 
 from lifelog.config import get_settings
 from lifelog.crud import categories as category_crud
-from lifelog.crud import chapters as chapter_crud
-from lifelog.crud import entries as entry_crud
 from lifelog.crud import names as name_crud
 from lifelog.crud import preferences as preference_crud
 from lifelog.crud import tasks as task_crud
 from lifelog.db.models import Chapter, Entry
 from lifelog.parsing.query import Query, follow_up, question, read_query, subject
-from lifelog.services.summaries import Summary, happened, summarise
+from lifelog.services import history, sync
+from lifelog.services.summaries import Summary
 from lifelog.services.tasks import words
 from lifelog.vocabulary import Status
 
@@ -33,6 +32,8 @@ PARTS = {
 
 @dataclass
 class Results:
+    incomplete: bool
+    distance: float | None
     intent: str | None
     count: int
     days: int
@@ -68,40 +69,74 @@ def search(db: Session, text: str, without: set[str], previous: str = "") -> Res
     aliases = {}
     if query.words or query.completions:
         aliases = {t.entry_id: t.title for t in task_crud.done(db, limit=None) if t.entry_id}
+    timeline = history.read(db, query.start, query.end)
     found = (
         [
             e
-            for e in entry_crud.between(db, query.start, query.end)
-            if (not intent or e.status == Status.HAPPENED)
-            and (not query.completions or e.id in aliases)
-            and matches(e, query, aliases.get(e.id, ""))
+            for e in (timeline.done if intent else timeline.entries)
+            if (not query.completions or e.id in aliases) and matches(e, query, aliases.get(e.id, ""))
         ]
         if asked
         else []
     )
-    days = [e.day for e in happened(found)]
-    count = len(days)
+    bounds = {}
+    if query.least_km is not None:
+        bounds["gt" if "least_km" in query.strict else "gte"] = query.least_km
+    if query.most_km is not None:
+        bounds["lt" if "most_km" in query.strict else "lte"] = query.most_km
+    result = sync.measurements(found, bounds)
+    incomplete = any(e.source == "fitlog" and e.workout_fields is None for e in found)
+    if bounds:
+        allowed = set(result.matches if result else [])
+        found = [e for e in found if e.source != "fitlog" or e.source_id in allowed]
+    distance = None
+    if intent == "distance" and not incomplete and result:
+        distance = result.total_km + sum(e.distance_km or 0 for e in found if e.source != "fitlog")
+    chapters = [
+        c for c in timeline.chapters if asked and matches_chapter(c, query) and c.day <= timeline.through
+    ]
+    selected = history.History(found, chapters, timeline.start, timeline.through)
+    trips, trip_days = selected.travel
+    days = trip_days | {e.day for e in selected.done}
+    count = len(selected.done)
     if not query.completions and (
         query.category == "outings"
         or (query.people and not query.words and not query.activity and not query.category)
     ):
-        count = len({e.parent_id or e.id for e in happened(found)})
-    names = [*query.words, *([query.place.lower()] if query.place else [])]
+        count = len({e.parent_id or e.id for e in selected.done})
     return Results(
-        count=count,
-        days=len(set(days)),
+        incomplete=incomplete,
+        distance=distance,
+        count=count + len(trips),
+        days=len(days),
         intent=intent,
         query=query,
         entries=found[::-1],
-        summary=summarise(found, preference_crud.get(db).overlap),
-        chapters=[
-            c
-            for c in chapter_crud.everything(db)
-            if names and all(_mentions(n, c.title.lower()) for n in names)
-        ],
+        summary=selected.summary(preference_crud.get(db).overlap),
+        chapters=sorted(chapters, key=lambda c: c.day, reverse=True),
         first_day=min(days, default=None),
         last_day=max(days, default=None),
     )
+
+
+def matches_chapter(chapter: Chapter, query: Query) -> bool:
+    if (
+        query.activity
+        or query.completions
+        or any(
+            v is not None for v in (query.least_km, query.most_km, query.least_minutes, query.most_minutes)
+        )
+    ):
+        return False
+    if query.category and chapter.category != query.category:
+        return False
+    if not set(query.people) <= {p.name for p in chapter.people}:
+        return False
+    path = chapter.place.path if chapter.place else []
+    if query.place and query.place not in path and not _mentions(query.place.lower(), chapter.title.lower()):
+        return False
+    text = " ".join([chapter.title, chapter.type, chapter.note, chapter.goal, *path]).lower()
+    return all(_mentions(word, text) for word in query.words)
 
 
 def matches(entry: Entry, query: Query, task_title: str = "") -> bool:
@@ -124,6 +159,8 @@ def matches(entry: Entry, query: Query, task_title: str = "") -> bool:
         (entry.distance_km, query.least_km, query.most_km, "km"),
         (entry.minutes, query.least_minutes, query.most_minutes, "minutes"),
     ):
+        if unit == "km" and entry.source == "fitlog":
+            continue
         if value is not None and (
             (value == least and f"least_{unit}" in query.strict)
             or (value == most and f"most_{unit}" in query.strict)

@@ -3,10 +3,10 @@ import Link from "next/link";
 import { useState } from "react";
 import { count, Problem } from "@/components/Views";
 import { useApi } from "@/lib/api";
-import { awayText, daysBetween, km } from "@/lib/time";
+import { awayText, daysBetween } from "@/lib/time";
 import type { Atlas, PlaceCard } from "@/lib/types";
 
-const placeFacts = (c: PlaceCard) => [c.trips > 0 && count(c.trips, "trip"), c.visits > 0 && count(c.visits, "visit"), c.days > 1 && `${c.days} days`, c.run_km > 0 && `${km(c.run_km)} run`].filter(Boolean).join(" · ");
+const placeFacts = (c: PlaceCard) => [c.trips > 0 && count(c.trips, "trip"), c.visits > 0 && count(c.visits, "visit"), c.days > 1 && `${c.days} days`].filter(Boolean).join(" · ");
 const A_WHILE = 180;
 
 function Branch({ card, all, today }: { card: PlaceCard; all: PlaceCard[]; today: string }) {

@@ -8,9 +8,18 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, create_engine, event
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, with_loader_criteria
 
 from lifelog.config import get_settings
+from lifelog.db.models import Log
+
+
+@event.listens_for(Session, "do_orm_execute")
+def visible_logs(execution):
+    if execution.is_select and not execution.execution_options.get("include_deleted"):
+        execution.statement = execution.statement.options(
+            with_loader_criteria(Log, lambda row: row.deleted_at.is_(None), include_aliases=True)
+        )
 
 
 @lru_cache

@@ -11,7 +11,7 @@ from lifelog.crud import review as stored
 from lifelog.crud import tasks
 from lifelog.db.models import ChapterChoice, Entry, Journal, Separate
 from lifelog.errors import Invalid
-from lifelog.services import entries
+from lifelog.services import entries, history, sync
 
 
 class JournalChange(BaseModel):
@@ -59,7 +59,9 @@ def _possible(a: Entry, b: Entry) -> bool:
 
 def pairs(db: Session) -> list[Pair]:
     ignored = stored.separate(db)
-    workouts = records.between(db, None, None)
+    workouts = history.read(db).done
+    manual_days = {e.day for e in workouts if e.source == "manual" and e.activity in ("gym", "run")}
+    sync.measurements([e for e in workouts if e.day in manual_days])
     by_day = {}
     for e in workouts:
         if e.source == "fitlog":
@@ -81,6 +83,9 @@ class Decision(BaseModel):
 
 def resolve(db: Session, decision: Decision) -> None:
     a, b = records.get(db, decision.manual), records.get(db, decision.synced)
+    sync.measurements([b])
+    if decision.merge and b.source == "fitlog" and b.workout_fields is None:
+        raise Invalid("Wait for Fitlog before merging workouts.")
     if not _possible(a, b) or (a.id, b.id) in stored.separate(db):
         raise Invalid("Review the current workouts first.")
     if not decision.merge:

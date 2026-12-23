@@ -27,8 +27,8 @@ def test_one_run_counts_in_two_chapters(api, add, chapter):
     assert titles(api, japan) == ["Ramen", "Imperial Palace", "Gym"]
     assert titles(api, training) == ["Imperial Palace"]
     detail = api.get(f"/api/chapters/{training}").json()
-    assert detail["summary"]["run_km"] == 10
-    assert ["2026-10-12", 10] in detail["weekly_km"]
+    assert detail["entries"][0]["distance_km"] == 10
+    assert "weekly_km" not in detail and "run_km" not in detail["summary"]
     assert [c["title"] for c in detail["overlapping"]] == ["Japan"]
 
 

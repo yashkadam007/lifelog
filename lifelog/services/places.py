@@ -8,13 +8,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from lifelog.config import get_settings
-from lifelog.crud import chapters as chapter_crud
-from lifelog.crud import entries as entry_crud
 from lifelog.crud import names as name_crud
 from lifelog.db.models import Chapter, Entry, Place
 from lifelog.errors import Invalid
-from lifelog.services.summaries import happened, minutes, outermost, people_counts, run_km
-from lifelog.services.trips import travelled
+from lifelog.services import history, sync
+from lifelog.services.history import around
+from lifelog.services.summaries import minutes, outermost
 
 
 class PlaceChange(BaseModel):
@@ -29,7 +28,6 @@ class PlaceCard:
     trips: int
     days: int
     minutes: int
-    run_km: float
     first_day: date | None
     last_day: date | None
 
@@ -61,13 +59,14 @@ class PlaceDetail(PlaceCard):
 
 def atlas(db: Session) -> Atlas:
     today = get_settings().now().date()
-    entries = happened(entry_crud.between(db, None, None))
+    timeline = history.read(db)
+    entries = timeline.done
     foods: dict[str, list[Entry]] = {}
     for entry in entries:
         for food in entry.foods:
             foods.setdefault(food, []).append(entry)
-    trips = _by_place(db, chapter_crud.everything(db))
-    cards = [_card(p, found, trips[p.id][1], today) for p, found in _by_place(db, entries).values()]
+    grouped = timeline.by_place()
+    cards = [_card(p, grouped[p.id]) for p in name_crud.every_place(db)]
     return Atlas(
         today=today,
         places=sorted((c for c in cards if c.days), key=_most_first),
@@ -77,22 +76,19 @@ def atlas(db: Session) -> Atlas:
 
 def detail(db: Session, place_id: str) -> PlaceDetail:
     place = name_crud.get_place(db, place_id)
-    grouped = _by_place(db, happened(entry_crud.between(db, None, None)))
-    shared = _by_place(db, chapter_crud.everything(db))
-    entries, chapters, today = grouped[place.id][1], shared[place.id][1], get_settings().now().date()
-    children = [
-        _card(p, found, shared[p.id][1], today) for p, found in grouped.values() if p.parent_id == place.id
-    ]
-    trips, _ = travelled(chapters, today)
-    people = Counter(dict(people_counts(entries))) + Counter(p.name for c in trips for p in c.people)
+    current = history.read(db).by_place()
+    group = current[place.id]
+    entries, chapters, today = group.entries, group.chapters, group.through
+    sync.measurements(entries)
+    children = [_card(p, current[p.id]) for p in name_crud.every_place(db) if p.parent_id == place.id]
     return PlaceDetail(
-        **vars(_card(place, entries, chapters, today)),
+        **vars(_card(place, group)),
         today=today,
-        around=_around(place)[::-1],
+        around=around(place)[::-1],
         children=sorted((c for c in children if c.days), key=_most_first),
         entries=entries[::-1],
         foods=Counter(f for e in entries for f in e.foods).most_common(12),
-        people=people.most_common(),
+        people=group.summary("split").people,
         chapters=chapters,
     )
 
@@ -104,7 +100,7 @@ def change(db: Session, place_id: str, item: PlaceChange) -> Place:
     if not name or "," in name:
         raise Invalid("Use one name, without commas. Put the city or country in the other box.")
     parent = name_crud.place(db, item.inside)
-    if parent and place.id in {parent.id, *(p.id for p in _around(parent))}:
+    if parent and place.id in {parent.id, *(p.id for p in around(parent))}:
         raise Invalid("A place can't be inside itself.")
     for other in name_crud.every_place(db):
         same = other.name.lower() == name.lower() and other.parent_id == (parent.id if parent else None)
@@ -117,31 +113,19 @@ def change(db: Session, place_id: str, item: PlaceChange) -> Place:
 
 def merge(db: Session, place_id: str, into: str) -> Place:
     gone, kept = name_crud.get_place(db, place_id), name_crud.get_place(db, into)
-    if gone.id == kept.id or gone.id in {p.id for p in _around(kept)}:
+    if gone.id == kept.id or gone.id in {p.id for p in around(kept)}:
         raise Invalid("Choose a different place, one that isn't inside this one.")
     name_crud.merge_places(db, gone=gone, kept=kept)
     return name_crud.get_place(db, kept.id)
-
-
-def _around(place: Place) -> list[Place]:
-    return [place.parent, *_around(place.parent)] if place.parent else []
 
 
 def _most_first(card: PlaceCard) -> tuple[int, int, str]:
     return -(card.visits + card.trips), -card.days, card.place.name
 
 
-def _by_place[T: (Entry, Chapter)](db: Session, items: list[T]) -> dict[str, tuple[Place, list[T]]]:
-    grouped: dict[str, tuple[Place, list[T]]] = {p.id: (p, []) for p in name_crud.every_place(db)}
-    for item in items:
-        if item.place:
-            for place in (item.place, *_around(item.place)):
-                grouped[place.id][1].append(item)
-    return grouped
-
-
-def _card(place: Place, entries: list[Entry], chapters: list[Chapter], today: date) -> PlaceCard:
-    trips, days = travelled(chapters, today)
+def _card(place: Place, group: history.History) -> PlaceCard:
+    entries = group.entries
+    trips, days = group.travel
     days |= {e.day for e in entries}
     return PlaceCard(
         place=place,
@@ -149,7 +133,6 @@ def _card(place: Place, entries: list[Entry], chapters: list[Chapter], today: da
         trips=len(trips),
         days=len(days),
         minutes=minutes(entries),
-        run_km=run_km(entries),
         first_day=min(days, default=None),
         last_day=max(days, default=None),
     )

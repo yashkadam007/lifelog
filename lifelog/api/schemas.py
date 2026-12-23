@@ -5,6 +5,7 @@ from datetime import date, datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from lifelog.parsing.draft import Draft
+from lifelog.vocabulary import ChapterType, PartOfDay, Status
 
 
 class View(BaseModel):
@@ -22,6 +23,7 @@ class PlaceOut(View):
 
 
 class EntryOut(View):
+    workout_fields: dict[str, str] | None
     reuse: list[str] | None
     updated_at: datetime
     starred: bool
@@ -30,12 +32,12 @@ class EntryOut(View):
     title: str
     category: str
     activity: str | None
-    status: str
+    status: Status
     day: date
     start_min: int | None
     end_min: int | None
     minutes: int | None
-    part_of_day: str | None
+    part_of_day: PartOfDay | None
     distance_km: float | None
     place: PlaceOut | None
     people: list[str]
@@ -77,7 +79,7 @@ class TaskListOut(View):
 class ChapterOut(View):
     id: str
     title: str
-    type: str
+    type: ChapterType
     start_day: date
     end_day: date | None
     parent_id: str | None
@@ -94,7 +96,9 @@ class ChapterOut(View):
 class SummaryOut(View):
     entries: int
     logged_minutes: int
-    run_km: float
+    trips: int
+    trip_days: int
+    logged_days: int
     people: list[tuple[str, int]]
     category_minutes: dict[str, int]
 
@@ -170,7 +174,6 @@ class ChapterDetailOut(ChapterCardOut):
     parent: ChapterOut | None
     entries: list[EntryOut]
     overlapping: list[ChapterOut]
-    weekly_km: list[tuple[date, float]]
 
 
 class QueryOut(View):
@@ -191,6 +194,8 @@ class QueryOut(View):
 
 
 class ResultsOut(View):
+    incomplete: bool
+    distance: float | None
     intent: str | None
     count: int
     days: int
@@ -206,7 +211,6 @@ class PeriodOut(View):
     label: str
     entries: int
     minutes: int
-    run_km: float
 
 
 class PersonTimeOut(View):
@@ -225,7 +229,6 @@ class YearOut(View):
     overlap: str
     periods: list[PeriodOut]
     chapters: list[ChapterOut]
-    runs: int
     days_away: int
     new_places: int
     waking_share: float
@@ -271,7 +274,6 @@ class PlaceCardOut(View):
     trips: int
     days: int
     minutes: int
-    run_km: float
     first_day: date | None
     last_day: date | None
 

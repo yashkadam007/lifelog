@@ -6,15 +6,14 @@ from datetime import date, timedelta
 from sqlalchemy.orm import Session
 
 from lifelog.config import get_settings
-from lifelog.crud import chapters as chapter_crud
 from lifelog.crud import entries as entry_crud
 from lifelog.crud import preferences as preference_crud
 from lifelog.crud import review
 from lifelog.crud import tasks as task_crud
 from lifelog.db.models import Chapter, Entry, Task
 from lifelog.errors import Invalid
-from lifelog.services import tasks
-from lifelog.services.summaries import Summary, spans, summarise
+from lifelog.services import history, sync, tasks
+from lifelog.services.summaries import Summary, spans
 from lifelog.timeline import DAY, Span, covered, gaps
 from lifelog.vocabulary import Status
 
@@ -55,8 +54,10 @@ def day(db: Session, on: date | None) -> Day:
     now, preferences = get_settings().now(), preference_crud.get(db)
     on = on or now.date()
     journal = review.journal(db, on)
-    nearby = entry_crud.between(db, on - timedelta(days=1), on)
-    entries = [e for e in nearby if e.day == on]
+    window = history.read(db, on, on)
+    entries = window.entries
+    yesterday = on - timedelta(days=1)
+    nearby = history.read(db, yesterday, yesterday).entries
     carried = [e for e in nearby if e.day < on and (e.end_min or 0) > DAY and e.status != Status.SKIPPED]
     done = [e for e in [*carried, *entries] if e.status == Status.HAPPENED]
 
@@ -95,22 +96,24 @@ def day(db: Session, on: date | None) -> Day:
         if on <= now.date()
         else []
     )
+    memories = entry_crud.on_this_day(db, on)
+    sync.measurements([*entries, *carried, *memories])
     return Day(
         day=on,
         today=now.date(),
         now_min=now_min,
         entries=entries,
         carried=carried,
-        chapters=chapter_crud.touching(db, on, on),
+        chapters=window.chapters,
         ongoing=entry_crud.ongoing(db) if on == now.date() else [],
         tasks=scheduled,
-        summary=summarise(entries, preferences.overlap),
+        summary=window.summary(preferences.overlap),
         waking_minutes=until - preferences.waking_start,
         logged_waking_minutes=covered(waking),
         gaps=[gap for gap in _gaps(logged, filled, until) if [gap.start, gap.end] not in skipped],
         awaiting=awaiting,
         overdue=overdue,
-        on_this_day=entry_crud.on_this_day(db, on),
+        on_this_day=memories,
         note=journal.note if journal else "",
         skipped=skipped,
     )
@@ -127,13 +130,15 @@ def _gaps(logged: list[Span], filled: list[Span], until: int) -> list[Span]:
 def between(db: Session, start: date, end: date) -> Range:
     if not timedelta(0) <= end - start <= timedelta(days=62):
         raise Invalid("Ask for between one day and two months.")
-    entries = entry_crud.between(db, start, end)
+    window = history.read(db, start, end)
+    entries = window.entries
+    sync.measurements(entries)
     return Range(
         start=start,
         end=end,
         today=get_settings().now().date(),
         entries=entries,
-        chapters=chapter_crud.touching(db, start, end),
+        chapters=window.chapters,
         tasks=task_crud.open_tasks(db, start=start, end=end),
-        summary=summarise(entries, preference_crud.get(db).overlap),
+        summary=window.summary(preference_crud.get(db).overlap),
     )

@@ -27,6 +27,14 @@ To plan free time, open **Plan my weekend** in To-do. Pick an opening, choose ta
 
 Timed reminders appear in Today and To-do. They do not send phone notifications. Quick add can recover an interrupted draft in the same tab for up to 24 hours while the server keeps running. The tab stores a random lookup key. Save or Cancel clears the draft. With a passcode enabled, the screen locks after 15 minutes of inactivity.
 
+## History and workout data
+
+Trips and home visits count in days across People, Atlas, Year, Search and weekly reviews. A stop inside a trip can add a new place. Overlapping dates count once. Logged activities supply the hours.
+
+Fitlog owns workout corrections and training charts. Lifelog keeps the timing and your annotations. It reads individual measurements and distance matches over the private socket. If Fitlog is down, you can still edit notes and browse the timeline. Search flags incomplete distance results.
+
+Before upgrading an existing installation to `0007`, deploy Fitlog's `/api/workouts` and `/api/workouts/query` endpoints and follow the [migration checks](docs/adr/0004-unified-log.md#upgrade-and-rollback).
+
 ## Run it locally
 
 ```bash

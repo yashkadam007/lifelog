@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 
 from lifelog.config import get_settings
 from lifelog.crud import categories as category_crud
-from lifelog.crud import chapters as chapter_crud
 from lifelog.crud import entries as entry_crud
 from lifelog.crud import names as name_crud
 from lifelog.crud import tasks as task_crud
@@ -17,7 +16,7 @@ from lifelog.parsing.claude import ClaudeParser
 from lifelog.parsing.corrections import Correction, correction
 from lifelog.parsing.draft import Draft, Parser
 from lifelog.parsing.rules import RulesParser
-from lifelog.services import tasks
+from lifelog.services import history, tasks
 from lifelog.services.membership import includes
 from lifelog.vocabulary import Category
 
@@ -32,7 +31,7 @@ class Edit:
 def _edits(db: Session, request: Correction) -> list[Edit]:
     result = []
     target, key = request.target, request.field
-    for e in reversed(entry_crud.between(db, request.day, request.day)):
+    for e in reversed(history.read(db, request.day, request.day).entries):
         if e.status == "skipped" or (e.source != "manual" and key not in ("people", "place")):
             continue
         if target == "@outing":
@@ -132,16 +131,16 @@ def enrich(db: Session, draft: Draft) -> Suggestion:
             if full.lower() != entry.place.lower():
                 entry.place = full
                 entry.guessed = sorted({*entry.guessed, "place"})
-            visits = len(entry_crud.visits(db, place.id))
+            visits = len(history.visits(db, place.id))
         result.visits.append(visits)
         # A detached stand-in, never added to the session, so chapter rules have one home.
         shape = Entry(id="", title=entry.title, category=entry.category, activity=entry.activity,
                       status=entry.status, day=entry.day)  # fmt: skip
-        running = chapter_crud.touching(db, entry.day, entry.day)
+        running = history.read(db, entry.day, entry.day).chapters
         result.inside.append([c.title for c in running if includes(c, shape)])
     if draft.chapter:
         draft.chapter.people = [known.get(name.lower(), name) for name in draft.chapter.people]
         if draft.chapter.place and (place := name_crud.find_place(db, draft.chapter.place)):
             draft.chapter.place = ", ".join(place.path)
-        result.already_logged = len(entry_crud.between(db, draft.chapter.start_day, draft.chapter.end_day))
+        result.already_logged = len(history.read(db, draft.chapter.start_day, draft.chapter.end_day).entries)
     return result

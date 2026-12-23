@@ -5,14 +5,14 @@ import { useState } from "react";
 import { ChapterForm } from "@/components/ChapterForm";
 import { Problem } from "@/components/Views";
 import { useApi } from "@/lib/api";
-import { dateRange, daysBetween, km, progress } from "@/lib/time";
+import { dateRange, daysBetween, progress } from "@/lib/time";
 import { CHAPTER_TYPES, type ChapterCard, type ChapterType } from "@/lib/types";
 
 const FILTERS: [string, ChapterType[]][] = [["All", ["trip", "home", "project", "habit"]], ["Trips", ["trip"]], ["Home visits", ["home"]], ["Projects & habits", ["project", "habit"]]];
 
 const facts = ({ chapter, summary, children }: ChapterCard) => [
   dateRange(chapter.start_day, chapter.end_day), chapter.people.length && `with ${chapter.people.join(", ")}`, `${summary.entries} ${summary.entries === 1 ? "entry" : "entries"}`,
-  summary.run_km && `${km(summary.run_km)} run`, children.length && `${children.length} inside`,
+  children.length && `${children.length} inside`,
 ].filter(Boolean).join(" · ");
 
 export default function Chapters() {

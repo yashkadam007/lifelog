@@ -13,7 +13,7 @@ import { DayTasks } from "@/components/Tasks";
 import { Review, WorkoutMatches } from "@/components/Review";
 import { Timeline } from "@/components/Timeline";
 import { Problem, Stepper, ViewTabs } from "@/components/Views";
-import { addDays,dateRange, dayName, entryName, hoursText, isDay, km, longDay, progress } from "@/lib/time";
+import { addDays,dateRange, dayName, entryName, hoursText, isDay, longDay, progress } from "@/lib/time";
 import type { DayView } from "@/lib/types";
 
 export default function Today() {
@@ -56,7 +56,7 @@ export default function Today() {
         <section className="panel"><h2>{day ? "This day" : "Today so far"}</h2>
           <div className="quad">
             <div><b>{summary.entries}</b><span>{summary.entries === 1 ? "entry" : "entries"}</span></div>
-            <div><b>{summary.run_km ? km(summary.run_km) : "–"}</b><span>run</span></div>
+            <div><b>{view.chapters.length}</b><span>{view.chapters.length === 1 ? "chapter" : "chapters"}</span></div>
             <div><b>{summary.people.length}</b><span>{summary.people.length === 1 ? "person" : "people"}</span></div>
             <div><b>{hoursText(summary.logged_minutes)}</b><span>logged</span></div>
           </div>

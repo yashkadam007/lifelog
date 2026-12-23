@@ -50,6 +50,29 @@ source_modules = ["lifelog.parsing", "lifelog.sources"]
 forbidden_modules = ["lifelog.db", "lifelog.crud", "lifelog.services", "lifelog.api", "sqlalchemy"]
 
 [[tool.importlinter.contracts]]
+name = "reports read logs through shared history"
+type = "forbidden"
+source_modules = ["lifelog.services.people","lifelog.services.places","lifelog.services.years","lifelog.services.search","lifelog.services.export","lifelog.services.planning"]
+forbidden_modules = ["lifelog.crud.logs","lifelog.crud.entries","lifelog.crud.chapters"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "timeline queries belong to history"
+type = "forbidden"
+source_modules = ["lifelog.services", "lifelog.api"]
+forbidden_modules = ["lifelog.crud.logs"]
+allow_indirect_imports = true
+ignored_imports = ["lifelog.services.history -> lifelog.crud.logs"]
+
+[[tool.importlinter.contracts]]
+name = "only sync talks to Fitlog"
+type = "forbidden"
+source_modules = ["lifelog.services","lifelog.api"]
+forbidden_modules = ["lifelog.sources.fitlog"]
+allow_indirect_imports = true
+ignored_imports = ["lifelog.services.sync -> lifelog.sources.fitlog"]
+
+[[tool.importlinter.contracts]]
 name = "time maths is pure"
 type = "forbidden"
 source_modules = ["lifelog.timeline"]

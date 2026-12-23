@@ -154,5 +154,5 @@ def test_questions_answer_from_happened_records_and_linked_tasks(api, add):
     assert search("How many tasks did I complete this month?")["count"] == 1
     assert search("How many to-dos did I finish last month?")["count"] == 0
     add("Run", activity="run", duration_min=35, distance_km=5)
-    assert search("How far did I run this week?")["summary"]["run_km"] == 5
+    assert search("How far did I run this week?")["distance"] == 5
     assert search("How much time did I spend running?")["summary"]["logged_minutes"] == 35

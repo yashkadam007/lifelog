@@ -14,7 +14,7 @@ export function WeekReview({ view }: { view: RangeView }) {
   const { data, error } = useApi<TaskList>(open ? "/tasks" : null);
   const { summary, start, end, today } = view;
   const happened = view.entries.filter((e) => e.status === "happened");
-  const logged = new Set(happened.map((e) => e.day)).size;
+  const logged = summary.logged_days;
   const highlights = happened.filter((e) => e.starred);
   const workouts = happened.filter((e) => e.category === "exercise" || e.source === "fitlog");
   const plans = view.entries.filter((e) => e.status === "planned" || e.status === "ongoing");
@@ -47,8 +47,9 @@ export function WeekReview({ view }: { view: RangeView }) {
             <section>
               <h2>Highlights</h2>
               {highlights.length ? links(highlights) : <p className="hint">Star entries in Review day to see them here.</p>}
-              <h2>Workouts{summary.run_km ? ` · ${km(summary.run_km)} run` : ""}</h2>
+              <h2>Workouts</h2>
               {workouts.length ? links(workouts) : <p className="hint">No workouts logged this week.</p>}
+              {summary.trip_days > 0 && <p>{summary.trip_days} {summary.trip_days === 1 ? "day" : "days"} on trips</p>}
               <h2>People</h2>
               {summary.people.length ? (
                 <div className="row">

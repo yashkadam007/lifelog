@@ -54,6 +54,6 @@ export default function Week() {
         </div>)}</div>
       </div>
     </div></section>
-    <div className="stats"><Stat value={view.summary.entries} label="entries" /><Stat value={km(view.summary.run_km)} label="run" /><Stat value={hoursText(view.summary.logged_minutes)} label="logged" /><Stat value={view.chapters.length} label={view.chapters.length === 1 ? "chapter" : "chapters"} /></div>
+    <div className="stats"><Stat value={view.summary.entries} label="entries" /><Stat value={view.summary.logged_days} label="days logged" /><Stat value={hoursText(view.summary.logged_minutes)} label="logged" /><Stat value={view.chapters.length} label={view.chapters.length === 1 ? "chapter" : "chapters"} /></div>
   </>;
 }

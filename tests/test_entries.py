@@ -6,7 +6,13 @@ def test_day_adds_up(api, add):
     day = api.get("/api/day").json()
     assert [e["title"] for e in day["entries"]] == ["Read", "Morning run", "Audiobook", "Dinner"]
     summary = day["summary"]
-    assert (summary["entries"], summary["logged_minutes"], summary["run_km"], summary["people"]) == (
+    assert "run_km" not in summary
+    assert (
+        summary["entries"],
+        summary["logged_minutes"],
+        day["entries"][1]["distance_km"],
+        summary["people"],
+    ) == (
         3,
         135,
         12.4,

@@ -9,13 +9,12 @@ from sqlalchemy.orm import Session
 
 from lifelog.config import get_settings
 from lifelog.crud import categories as category_crud
-from lifelog.crud import chapters as chapter_crud
 from lifelog.crud import entries as entry_crud
 from lifelog.crud import names as name_crud
 from lifelog.crud import tasks as task_crud
 from lifelog.db.models import Chapter, Entry, utcnow
 from lifelog.errors import Invalid
-from lifelog.services import membership
+from lifelog.services import history, membership
 from lifelog.vocabulary import PartOfDay, Status
 
 EARLIEST = date(1900, 1, 1)
@@ -228,20 +227,20 @@ def purge(db: Session, *, days: int = 30) -> int:
 
 def detail(db: Session, entry_id: str) -> EntryDetail:
     entry = entry_crud.get(db, entry_id)
-    running = chapter_crud.touching(db, entry.day, entry.day)
+    running = history.read(db).chapters
     result = EntryDetail(entry=entry, chapters=[c for c in running if membership.includes(c, entry)])
     if entry.place_id:
-        visits = entry_crud.visits(db, entry.place_id)
+        visits = history.visits(db, entry.place_id)
         result.visit_count, result.first_visit = len(visits), visits[0] if visits else None
     result.inside = entry_crud.inside(db, entry.id)
     if entry.parent_id:
         parent = db.get(Entry, entry.parent_id)
-        result.parent = parent if parent and parent.deleted_at is None else None
+        result.parent = parent
     if entry.start_min is None:
         return result
     related = {entry.id, entry.parent_id, *(e.id for e in result.inside)}
     end = entry.end_min or entry.start_min
-    for other in entry_crud.between(db, entry.day, entry.day):
+    for other in history.read(db, entry.day, entry.day).entries:
         if other.id in related or other.start_min is None or other.status == Status.SKIPPED:
             continue
         other_end = other.end_min or other.start_min

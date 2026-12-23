@@ -6,14 +6,12 @@ from datetime import date
 from sqlalchemy.orm import Session
 
 from lifelog.config import get_settings
-from lifelog.crud import chapters as chapter_crud
-from lifelog.crud import entries as entry_crud
 from lifelog.crud import preferences as preference_crud
 from lifelog.db.models import Chapter, Entry
-from lifelog.services.summaries import Summary, happened, minutes, outermost, run_km, spans, summarise
-from lifelog.services.trips import travelled
+from lifelog.services import history
+from lifelog.services.history import travelled
+from lifelog.services.summaries import Summary, minutes, spans
 from lifelog.timeline import within_hours
-from lifelog.vocabulary import ChapterType
 
 
 @dataclass
@@ -21,7 +19,6 @@ class Period:
     label: str  # "2026-03", or "2026" when looking at everything
     entries: int
     minutes: int
-    run_km: float
 
 
 @dataclass
@@ -42,7 +39,6 @@ class Year:
     overlap: str
     periods: list[Period]
     chapters: list[Chapter]
-    runs: int
     days_away: int
     new_places: int
     waking_share: float
@@ -51,16 +47,18 @@ class Year:
 
 def year(db: Session, which: int | None) -> Year:
     today, preferences = get_settings().now().date(), preference_crud.get(db)
-    years = sorted({*entry_crud.years(db), today.year})
-    start = date(which or years[0], 1, 1)
-    end = min(date(which, 12, 31), today) if which else today
-    end = max(end, start)
-    entries = happened(entry_crud.between(db, start, end))
-    if which is None and entries:
-        start = entries[0].day
-    since = start if which else date.min  # a trip can be older than the first entry
-    chapters = chapter_crud.touching(db, since, date(which, 12, 31) if which else end)
-    _, away = travelled([c for c in chapters if c.type == ChapterType.TRIP], today)
+    timeline = history.read(db)
+    _, all_days = timeline.travel
+    dates = {e.day for e in timeline.done} | all_days
+    years = sorted(
+        {today.year, *(d.year for d in dates), *(c.day.year for c in timeline.chapters if c.day <= today)}
+    )
+    start = date(which, 1, 1) if which else min(dates, default=today)
+    end = max(start, min(date(which, 12, 31), today)) if which else today
+    window = history.read(db, start, date(which, 12, 31) if which else end) if which else timeline
+    entries, chapters = window.done, window.chapters
+    summary = window.summary(preferences.overlap)
+    first_visits = [v[0] for group in timeline.by_place().values() if (v := group.visits())]
     waking = ((end - start).days + 1) * (preferences.waking_end - preferences.waking_start)
     awake = within_hours(spans(entries, start), preferences.waking_start, preferences.waking_end)
     labels = [f"{which}-{month:02}" for month in range(1, 13)] if which else [str(y) for y in years]
@@ -72,44 +70,26 @@ def year(db: Session, which: int | None) -> Year:
         years=years,
         start=start,
         end=end,
-        summary=summarise(entries, preferences.overlap),
+        summary=summary,
         overlap=preferences.overlap,
-        periods=[Period(k, len(v), minutes(v), run_km(v)) for k, v in by_label.items()],
+        periods=[Period(k, len(v), minutes(v)) for k, v in by_label.items()],
         chapters=chapters,
-        runs=sum(e.activity == "run" for e in entries),
-        days_away=sum(since <= day <= end for day in away),
-        new_places=sum(since <= day <= end for day in _first_visits(db, today).values()),
+        days_away=summary.trip_days,
+        new_places=sum(start <= day <= end for day in first_visits),
         waking_share=awake / waking if waking > 0 else 0,
-        people=_people(entries, chapters, today, since, end),
+        people=_people(entries, chapters, min(today, end), start),
     )
 
 
-def _first_visits(db: Session, today: date) -> dict[str, date]:
-    """The day each place was first reached, on an entry or a trip."""
-    first = entry_crud.first_visits(db)
-    for chapter in chapter_crud.everything(db):
-        if chapter.place_id and travelled([chapter], today)[0]:
-            first[chapter.place_id] = min(first.get(chapter.place_id, today), chapter.start_day)
-    return first
-
-
-def _people(
-    entries: list[Entry], chapters: list[Chapter], today: date, since: date, end: date
-) -> list[PersonTime]:
-    """Most hours first. Days on trips are kept apart, because nobody logged their hours."""
-    together: dict[str, tuple[list[Entry], list[Chapter]]] = {}
-    for entry in entries:
-        for person in entry.people:
-            together.setdefault(person.name, ([], []))[0].append(entry)
-    for chapter in travelled(chapters, today)[0]:
-        for person in chapter.people:
-            together.setdefault(person.name, ([], []))[1].append(chapter)
+def _people(entries: list[Entry], chapters: list[Chapter], through: date, since: date) -> list[PersonTime]:
+    begun = [c for c in chapters if travelled([c], through, since)[0]]
+    together = history.group_people(entries, begun)
     result = [
         PersonTime(
             name,
-            len(outermost(shared)),
+            len({e.parent_id or e.id for e in shared}),
             minutes(shared),
-            sum(since <= day <= end for day in travelled(trips, today)[1]),
+            len(travelled(trips, through, since)[1]),
         )
         for name, (shared, trips) in together.items()
     ]

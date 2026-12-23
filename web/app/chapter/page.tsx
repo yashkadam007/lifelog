@@ -6,7 +6,7 @@ import { ChapterForm } from "@/components/ChapterForm";
 import { useShell } from "@/components/Shell";
 import { PersonChip, Problem, Stat } from "@/components/Views";
 import { announceChange, api, useApi } from "@/lib/api";
-import { dateRange, dayMonth, daysBetween, entryName, hoursText, km, progress, shortDay } from "@/lib/time";
+import { dateRange, daysBetween, entryName, hoursText, km, progress, shortDay } from "@/lib/time";
 import { CHAPTER_TYPES, type ChapterDetail } from "@/lib/types";
 
 const FEW = 14;
@@ -26,8 +26,6 @@ export default function ChapterPage() {
   const state = running ? `Happening now · ${progress(c, today)}` : c.start_day > today ? `Starts in ${daysBetween(today, c.start_day)} days` : `Finished ${ago} ${ago === 1 ? "day" : "days"} ago`;
   const length = c.end_day ? daysBetween(c.start_day, c.end_day) + 1 : daysBetween(c.start_day, today) + 1;
   const habit = c.type === "habit" || c.type === "project";
-  const runs = data.entries.filter((e) => e.activity === "run" && e.status === "happened");
-  const weeks = data.weekly_km.slice(-20), most = Math.max(1, ...weeks.map(([, v]) => v));
   // Whoever came along, then anyone else named in the entries.
   const here = new Map(summary.people), people: [string, number | undefined][] = [...c.people.map((name) => [name, here.get(name)] as [string, number | undefined]), ...summary.people.filter(([name]) => !c.people.includes(name))];
   const minutes = Object.entries(summary.category_minutes);
@@ -41,12 +39,9 @@ export default function ChapterPage() {
       <span>{dateRange(c.start_day, c.end_day)}{c.people.length > 0 && ` · with ${c.people.join(", ")}`}{c.place && <> · <Link href={`/place/?id=${c.place.id}`}>{c.place.path.join(", ")}</Link></>}</span></div>
       <div className="head-tools"><button className="button" onClick={() => setForm("inside")}>Add a chapter inside</button><button className="button" onClick={() => setForm("edit")}>Edit</button><button className="button danger" onClick={remove}>Delete</button></div></header>
     <div className="stats">
-      {habit && runs.length > 0 ? <><Stat value={runs.length} label="runs" /><Stat value={km(summary.run_km)} label="so far" /><Stat value={km(Math.max(...runs.map((r) => r.distance_km ?? 0)))} label="longest" /><Stat value={hoursText(summary.logged_minutes)} label="logged" /></>
-        : <><Stat value={length > 0 ? length : "–"} label="days" /><Stat value={summary.entries} label="entries" /><Stat value={hoursText(summary.logged_minutes)} label="logged" /><Stat value={summary.run_km ? km(summary.run_km) : people.length} label={summary.run_km ? "run" : "people"} /></>}
+      <Stat value={length > 0 ? length : "–"} label="days" /><Stat value={summary.entries} label="entries" /><Stat value={hoursText(summary.logged_minutes)} label="logged" /><Stat value={people.length} label="people" />
     </div>
     {data.children.length > 0 && <section className="panel"><h2>Inside this chapter</h2><div className="stops">{data.children.map((child) => <Link key={child.id} href={`/chapter/?id=${child.id}`} style={{ flexGrow: child.end_day ? daysBetween(child.start_day, child.end_day) + 1 : 1 }}><strong>{child.title}</strong><small>{dateRange(child.start_day, child.end_day).replace(/ \d{4}$/, "")}</small></Link>)}</div></section>}
-    {habit && runs.length > 0 && <section className="panel"><h2>Kilometres per week</h2><div className="bars" role="img" aria-label={`Weekly kilometres: ${weeks.map(([d, v]) => `${dayMonth(d)} ${v}`).join(", ")}`}>{weeks.map(([week, v]) => <div key={week} title={`Week of ${dayMonth(week)}`}><small>{v ? Math.round(v) : ""}</small><i style={{ height: `${(v / most) * 100}%` }} /></div>)}</div>
-      <p className="hint">{dayMonth(weeks[0][0])} to {dayMonth(weeks[weeks.length - 1][0])}, one bar per week.</p></section>}
     <div className="columns">
       <section className="panel list days">{days.length === 0 && <p className="hint">Nothing logged in this chapter yet.</p>}
         {(all ? days : days.slice(0, FEW)).map((day) => <div key={day}><Link href={`/?day=${day}`}><strong>{shortDay(day)}</strong></Link><div className="row">{data.entries.filter((e) => e.day === day).map((e) => <Link key={e.id} href={`/entry/?id=${e.id}`} className={`tag c-${e.category} ${e.status}`}>{entryName(e)}{e.distance_km ? ` · ${km(e.distance_km)}` : ""}</Link>)}</div></div>)}

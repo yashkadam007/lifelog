@@ -3,6 +3,7 @@
 from datetime import UTC, date, datetime
 from uuid import uuid4
 
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import (
     JSON,
     CheckConstraint,
@@ -15,7 +16,9 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, synonym, validates
+
+from lifelog.vocabulary import ChapterType
 
 
 def new_id() -> str:
@@ -38,23 +41,17 @@ class Base(DeclarativeBase):
     )
 
 
-entry_people = Table(
-    "entry_people",
+log_people = Table(
+    "log_people",
     Base.metadata,
-    Column("entry_id", ForeignKey("entries.id", ondelete="CASCADE"), primary_key=True),
+    Column("log_id", ForeignKey("logs.id", ondelete="CASCADE"), primary_key=True),
     Column("person_id", ForeignKey("people.id", ondelete="CASCADE"), primary_key=True, index=True),
 )
-entry_labels = Table(
-    "entry_labels",
+log_labels = Table(
+    "log_labels",
     Base.metadata,
-    Column("entry_id", ForeignKey("entries.id", ondelete="CASCADE"), primary_key=True),
+    Column("log_id", ForeignKey("logs.id", ondelete="CASCADE"), primary_key=True),
     Column("label_id", ForeignKey("labels.id", ondelete="CASCADE"), primary_key=True, index=True),
-)
-chapter_people = Table(
-    "chapter_people",
-    Base.metadata,
-    Column("chapter_id", ForeignKey("chapters.id", ondelete="CASCADE"), primary_key=True),
-    Column("person_id", ForeignKey("people.id", ondelete="CASCADE"), primary_key=True, index=True),
 )
 
 
@@ -88,11 +85,38 @@ class Label(Base):
     name: Mapped[str] = mapped_column(String(collation="NOCASE"))
 
 
-class Entry(Base):
-    __tablename__ = "entries"
+class EntryMetadata(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    distance_km: float | None = Field(default=None, gt=0, le=2000)
+
+
+class ChapterMetadata(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: ChapterType
+    rule_category: str | None = None
+    rule_word: str | None = Field(default=None, max_length=40)
+    goal: str = Field(default="", max_length=300)
+
+
+class Log(Base):
+    __tablename__ = "logs"
+    kind: Mapped[str]
+    __mapper_args__ = {"polymorphic_on": "kind", "polymorphic_abstract": True}
+    end_day: Mapped[date | None]
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+
+    @validates("details")
+    def validate_details(self, key, value):
+        schema = ChapterMetadata if self.kind == "chapter" else EntryMetadata
+        return schema.model_validate(value).model_dump(mode="json", exclude_none=True)
+
     __table_args__ = (
-        UniqueConstraint("source", "source_id"),
-        Index("ix_entries_day", "day"),
+        UniqueConstraint("source", "source_id", name="uq_entries_source"),
+        Index("ix_logs_day", "day"),
+        Index("ix_logs_kind_days", "kind", "day", "end_day"),
+        CheckConstraint("kind IN ('entry','chapter')", name="log_kind"),
+        CheckConstraint("end_day IS NULL OR end_day >= day", name="date_range"),
+        CheckConstraint("json_valid(details)", name="valid_json"),
         CheckConstraint("start_min IS NULL OR (start_min >= 0 AND start_min < 1440)", name="start_in_day"),
         CheckConstraint(
             "end_min IS NULL OR (start_min IS NOT NULL AND end_min > start_min AND end_min <= start_min + 1440)",
@@ -102,7 +126,7 @@ class Entry(Base):
     id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
     title: Mapped[str]
     category: Mapped[str]
-    activity: Mapped[str | None]  # "run", "gym": what a chapter rule or a km total can match on
+    activity: Mapped[str | None]  # "run", "gym": what a chapter rule can match on
     status: Mapped[str]
     # Wall-clock time where it happened. end_min passes 1440 when it runs into the next day.
     day: Mapped[date]
@@ -111,10 +135,9 @@ class Entry(Base):
     duration_min: Mapped[int | None]  # only when there is no start and end to derive it from
     part_of_day: Mapped[str | None]
     timezone: Mapped[str]
-    distance_km: Mapped[float | None]
     place_id: Mapped[str | None] = mapped_column(ForeignKey("places.id", ondelete="SET NULL"), index=True)
     # The outing this happened during, such as dinner inside an evening out.
-    parent_id: Mapped[str | None] = mapped_column(ForeignKey("entries.id", ondelete="SET NULL"), index=True)
+    parent_id: Mapped[str | None] = mapped_column(ForeignKey("logs.id", ondelete="SET NULL"), index=True)
     note: Mapped[str] = mapped_column(Text, default="")
     said: Mapped[str | None] = mapped_column(Text)  # the words typed into quick add
     fields: Mapped[dict] = mapped_column(JSON, default=dict)
@@ -128,8 +151,8 @@ class Entry(Base):
     reuse: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
 
     place: Mapped[Place | None] = relationship(lazy="joined")
-    people: Mapped[list[Person]] = relationship(secondary=entry_people, lazy="selectin", order_by=Person.name)
-    labels: Mapped[list[Label]] = relationship(secondary=entry_labels, lazy="selectin", order_by=Label.name)
+    people: Mapped[list[Person]] = relationship(secondary=log_people, lazy="selectin", order_by=Person.name)
+    labels: Mapped[list[Label]] = relationship(secondary=log_labels, lazy="selectin", order_by=Label.name)
 
     @property
     def minutes(self) -> int | None:
@@ -142,42 +165,55 @@ class Entry(Base):
         return [label.name for label in self.labels if label.kind == "food"]
 
 
-class Chapter(Base):
-    __tablename__ = "chapters"
-    __table_args__ = (
-        Index("ix_chapters_days", "start_day", "end_day"),
-        CheckConstraint("end_day IS NULL OR end_day >= start_day", name="end_after_start"),
-    )
-    id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
-    title: Mapped[str]
-    type: Mapped[str]
-    start_day: Mapped[date]
-    end_day: Mapped[date | None]
-    parent_id: Mapped[str | None] = mapped_column(ForeignKey("chapters.id", ondelete="SET NULL"), index=True)
-    place_id: Mapped[str | None] = mapped_column(ForeignKey("places.id", ondelete="SET NULL"), index=True)
-    rule_category: Mapped[str | None]
-    rule_word: Mapped[str | None]
-    goal: Mapped[str] = mapped_column(default="")
-    note: Mapped[str] = mapped_column(Text, default="")
-    said: Mapped[str | None] = mapped_column(Text)  # the words typed into quick add
-    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+class Entry(Log):
+    __mapper_args__ = {"polymorphic_identity": "entry"}
+    # Transient display values. Only personal annotations belong in fields.
+    workout_km = None
+    workout_fields = None
 
-    place: Mapped[Place | None] = relationship(lazy="selectin")
-    people: Mapped[list[Person]] = relationship(
-        secondary=chapter_people, lazy="selectin", order_by=Person.name
-    )
+    @property
+    def distance_km(self) -> float | None:
+        return self.workout_km if self.source == "fitlog" else (self.details or {}).get("distance_km")
+
+    @distance_km.setter
+    def distance_km(self, value: float | None):
+        self.details = {"distance_km": value}
+
+
+class Chapter(Log):
+    __mapper_args__ = {"polymorphic_identity": "chapter"}
+    start_day = synonym("day")
     choices: Mapped[list["ChapterChoice"]] = relationship(
-        lazy="selectin", cascade="all, delete-orphan", passive_deletes=True
+        foreign_keys="ChapterChoice.chapter_id",
+        lazy="selectin",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
+
+    @property
+    def type(self) -> str:
+        return self.details["type"]
+
+    @property
+    def goal(self) -> str:
+        return self.details.get("goal", "")
+
+    @property
+    def rule_category(self) -> str | None:
+        return self.details.get("rule_category")
+
+    @property
+    def rule_word(self) -> str | None:
+        return self.details.get("rule_word")
 
 
 class ChapterChoice(Base):
     """A manual decision that beats the dates and the rule: this entry is, or is not, in this chapter."""
 
     __tablename__ = "chapter_choices"
-    chapter_id: Mapped[str] = mapped_column(ForeignKey("chapters.id", ondelete="CASCADE"), primary_key=True)
+    chapter_id: Mapped[str] = mapped_column(ForeignKey("logs.id", ondelete="CASCADE"), primary_key=True)
     entry_id: Mapped[str] = mapped_column(
-        ForeignKey("entries.id", ondelete="CASCADE"), primary_key=True, index=True
+        ForeignKey("logs.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     included: Mapped[bool]
 
@@ -217,7 +253,7 @@ class Task(Base):
     repeat: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     previous_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), unique=True)
     owns_entry: Mapped[bool] = mapped_column(default=True)
-    entry_id: Mapped[str | None] = mapped_column(ForeignKey("entries.id", ondelete="SET NULL"))
+    entry_id: Mapped[str | None] = mapped_column(ForeignKey("logs.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
     @property
@@ -239,8 +275,8 @@ class Journal(Base):
 class Separate(Base):
     __tablename__ = "separate_workouts"
     undo: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
-    manual: Mapped[str] = mapped_column(ForeignKey("entries.id", ondelete="CASCADE"), primary_key=True)
-    synced: Mapped[str] = mapped_column(ForeignKey("entries.id", ondelete="CASCADE"), primary_key=True)
+    manual: Mapped[str] = mapped_column(ForeignKey("logs.id", ondelete="CASCADE"), primary_key=True)
+    synced: Mapped[str] = mapped_column(ForeignKey("logs.id", ondelete="CASCADE"), primary_key=True)
 
 
 class Capture(Base):
