@@ -20,6 +20,11 @@ CLOCK = r"(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?"
 NOT_A_CLOCK = r"(?![\d:.]*\d|\s*(?:km|k\b|mi\b|miles|m\b|min|h\b|hr|hour|pages?|people|reps|sets|times|%|kg))"
 ARROW = r"(?:->|→)"
 MEAL_WORDS = set(MEALS.split())
+# A trip named after one of these is an occasion, not a destination.
+OCCASIONS = set(
+    "trip holiday holidays vacation break wedding honeymoon visit home family parents birthday anniversary festival "
+    "christmas diwali marathon training course conference workshop exams leave retreat chapter offsite".split()
+)
 NOT_NAMES = {"the", "a", "an", "my", "me", "some", "everyone", "friends", "family"}
 
 ACTIVITIES = {
@@ -249,6 +254,7 @@ def _chapter(text: str, today: date) -> DraftChapter | None:
         route = rest.take(rf"(?:^|[,¦])\s*([^,¦]+(?:\s*(?:\bthen\b|{ARROW})\s*[^,¦]+)+)\s*$")
         people = _people(rest)
         title, *others = [p for p in (_tidy(p) for p in re.split(r"[¦,]", rest.rest)) if p] or ["New chapter"]
+        named = title
         title = re.sub(
             r"^(?:(?:i|we)\s+)?(?:(?:went on|took|had)\s+)?(?:(?:a|my|our|the)\s+)?"
             r"(?:trip to|visit to|went to|visited|going to|was in|were in|stayed in)\s+",
@@ -260,15 +266,34 @@ def _chapter(text: str, today: date) -> DraftChapter | None:
             others.append(route[1])
         names = [_tidy(n) for o in others for n in re.split(rf"\bthen\b|\band\b|{ARROW}", o, flags=re.I)]
         names = [n for n in names if n]
+        place = _destination(title, said=title != named)
         return DraftChapter(
             title=_capital(title),
             start_day=start,
             end_day=end,
+            place=place,
             people=people,
             stops=_split_evenly([_capital(n) for n in names], start, end),
-            guessed=["type", *(["stops"] if names else []), *([] if year else ["year"])],
+            guessed=[
+                "type",
+                *(["stops"] if names else []),
+                *([] if year else ["year"]),
+                *(["place"] if place else []),
+            ],
         )
     return None
+
+
+def _destination(title: str, said: bool) -> str | None:
+    """Where "Japan", "went to Japan" and "winter break in Japan" go. "Sam's wedding" doesn't say."""
+    if inside := re.search(r"\b(?:in|at)\s+(.+)$", title, re.I):
+        title, said = inside[1], True
+    words = re.findall(r"[^\W\d_]+", title)
+    if not words or OCCASIONS & {w.lower() for w in words} or re.search(r"\d|'s\b", title):
+        return None
+    if not said and not all(w[0].isupper() for w in words):
+        return None
+    return title if title != title.lower() else title.title()
 
 
 def _split_evenly(names: list[str], start: date, end: date) -> list[DraftStop]:

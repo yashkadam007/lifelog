@@ -141,5 +141,7 @@ def enrich(db: Session, draft: Draft) -> Suggestion:
         result.inside.append([c.title for c in running if includes(c, shape)])
     if draft.chapter:
         draft.chapter.people = [known.get(name.lower(), name) for name in draft.chapter.people]
+        if draft.chapter.place and (place := name_crud.find_place(db, draft.chapter.place)):
+            draft.chapter.place = ", ".join(place.path)
         result.already_logged = len(entry_crud.between(db, draft.chapter.start_day, draft.chapter.end_day))
     return result

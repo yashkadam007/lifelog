@@ -157,6 +157,66 @@ def test_atlas(api, log):
     }
 
 
+@pytest.fixture
+def trips(api):
+    """Today is 9 November 2026."""
+
+    def trip(title, start, end, **more):
+        body = {"title": title, "type": "trip", "start_day": start, "end_day": end, **more}
+        reply = api.post("/api/chapters", json=body)
+        assert reply.status_code == 201, reply.text
+        return reply.json()["id"]
+
+    stops = [
+        {"title": "Lowtown", "start_day": "2026-03-10", "end_day": "2026-03-12"},
+        {"title": "Hightown", "start_day": "2026-03-12", "end_day": "2026-03-15"},
+    ]
+    trip("Spring", "2026-03-10", "2026-03-15", people=["Noor"], place="Norland", stops=stops)
+    trip("Lake", "2026-11-08", "2026-11-12", people=["Noor", "Lee"], place="Bluewater, Norland")
+    trip("Far away", "2027-02-01", "2027-02-10", people=["Ravi"], place="Farland")
+
+
+def test_trips_count_for_people(api, trips):
+    noor, lee, ravi = api.get("/api/people").json()
+    # Two days of the lake so far, and no hours for any of it.
+    assert [noor[k] for k in ("times", "minutes", "trips", "trip_days", "last_day")] == [
+        0,
+        0,
+        2,
+        8,
+        "2026-11-09",
+    ]
+    assert [c["title"] for c in noor["chapters"]] == ["Lake", "Spring"]
+    assert (lee["person"]["name"], lee["trips"]) == ("Lee", 1)
+    assert [ravi[k] for k in ("trips", "trip_days", "last_day")] == [0, 0, None]
+    assert ravi["chapters"][0]["title"] == "Far away"
+    detail = api.get("/api/people/Noor").json()
+    assert (detail["first_day"], detail["also"]) == ("2026-03-10", [["Lee", 1]])
+
+
+def test_trips_and_entries_add_up(api, add, trips):
+    add("Lunch", day="2026-03-11", people=["Noor"], place="Norland", duration_min=60)
+    noor = api.get("/api/people").json()[0]
+    assert [noor[k] for k in ("times", "minutes", "trips", "trip_days")] == [1, 60, 2, 8]
+    cards = {c["place"]["name"]: c for c in api.get("/api/atlas").json()["places"]}
+    assert [cards["Norland"][k] for k in ("visits", "trips", "days")] == [1, 2, 8]
+
+
+def test_trips_count_for_places(api, trips):
+    cards = {c["place"]["name"]: c for c in api.get("/api/atlas").json()["places"]}
+    assert set(cards) == {"Norland", "Lowtown", "Hightown", "Bluewater"}  # not Farland, until the trip begins
+    norland = cards["Norland"]
+    assert [norland[k] for k in ("visits", "trips", "days", "first_day", "last_day")] == [
+        0, 2, 8, "2026-03-10", "2026-11-09",
+    ]  # fmt: skip
+    detail = api.get(f"/api/places/{norland['place']['id']}").json()
+    assert detail["people"] == [["Noor", 2], ["Lee", 1]]
+    assert [c["title"] for c in detail["chapters"]] == ["Lake", "Hightown", "Lowtown", "Spring"]
+    into = cards["Bluewater"]["place"]["id"]
+    api.post(f"/api/places/{cards['Lowtown']['place']['id']}/merge", json={"into": into})
+    assert [c["title"] for c in api.get(f"/api/places/{into}").json()["chapters"]] == ["Lake", "Lowtown"]
+
+
 def test_splitting_or_counting_both(api, add):
     add("Run", category="exercise", start_min=360, end_min=420)
     add("Audiobook", category="learning", start_min=360, end_min=420)

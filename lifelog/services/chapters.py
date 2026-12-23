@@ -27,6 +27,7 @@ class ChapterInput(BaseModel):
     start_day: date
     end_day: date | None = None
     parent_id: str | None = None
+    place: str = Field(default="", max_length=300)  # "Riverton, Upland", or nothing
     rule_category: str | None = None
     rule_word: str | None = Field(default=None, max_length=40)
     goal: str = Field(default="", max_length=300)
@@ -67,7 +68,10 @@ def create(db: Session, item: NewChapter) -> Chapter:
     db.add(chapter)
     db.flush()
     for stop in item.stops:
-        inner = ChapterInput(**stop.model_dump(), type=item.type, parent_id=chapter.id)
+        # "Tokyo" on a trip to Japan is Tokyo, Japan.
+        same = stop.title.strip().lower() == item.place.split(",")[0].strip().lower()
+        place = item.place if same or not item.place else f"{stop.title.replace(',', ' ')}, {item.place}"
+        inner = ChapterInput(**stop.model_dump(), type=item.type, parent_id=chapter.id, place=place)
         child = Chapter()
         _apply(db, child, inner)
         db.add(child)
@@ -169,6 +173,7 @@ def _apply(db: Session, chapter: Chapter, item: ChapterInput) -> None:
     )
     chapter.goal, chapter.note = item.goal.strip(), item.note.strip()
     with db.no_autoflush:
+        chapter.place = name_crud.place(db, item.place)
         chapter.people = name_crud.people(db, item.people)
 
 

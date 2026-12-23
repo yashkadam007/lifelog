@@ -10,6 +10,7 @@ export function ChapterForm({ chapter, inside, today, close, done }: { chapter?:
     title: chapter?.title ?? "", type: chapter?.type ?? inside?.type ?? ("trip" as ChapterType), start_day: chapter?.start_day ?? inside?.start_day ?? today,
     end_day: chapter ? chapter.end_day : inside?.end_day ?? null, parent_id: chapter?.parent_id ?? inside?.id ?? null, rule_category: chapter?.rule_category ?? null,
     rule_word: chapter?.rule_word ?? "", goal: chapter?.goal ?? "", note: chapter?.note ?? "", people: chapter?.people.join(", ") ?? "",
+    place: (chapter ?? inside)?.place?.path.join(", ") ?? "",
   });
   const { status } = useShell();
   const [error, setError] = useState("");
@@ -30,6 +31,8 @@ export function ChapterForm({ chapter, inside, today, close, done }: { chapter?:
       <div className="field"><span>Type</span><select aria-label="Type" value={form.type} onChange={(e) => set({ type: e.target.value as ChapterType })}>{Object.entries(CHAPTER_TYPES).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></div>
       <div className="field"><span>Starts</span><input aria-label="Starts" type="date" required value={form.start_day} onChange={(e) => e.target.value && set({ start_day: e.target.value })} /></div>
       <div className="field"><span>Ends</span><input aria-label="Ends" type="date" value={form.end_day ?? ""} min={form.start_day} onChange={(e) => set({ end_day: e.target.value || null })} />{!form.end_day && <small className="hint">ongoing</small>}</div>
+      <div className="field"><span>Where</span><input aria-label="Where" list="chapter-places" value={form.place} maxLength={160} placeholder="City, country" onChange={(e) => set({ place: e.target.value })} />
+        <datalist id="chapter-places">{status?.places.map((p) => <option key={p} value={p} />)}</datalist></div>
       <div className="field"><span>With</span><input aria-label="With" value={form.people} placeholder="Names, separated by commas" onChange={(e) => set({ people: e.target.value })} /></div>
       <div className="field"><span>Goal</span><input aria-label="Goal" value={form.goal} maxLength={300} placeholder="Optional" onChange={(e) => set({ goal: e.target.value })} /></div>
       <div className="field"><span>Inside</span><select aria-label="Inside" value={form.parent_id ?? ""} onChange={(e) => set({ parent_id: e.target.value || null })}><option value="">Nothing</option>{data?.chapters.filter((c) => c.chapter.id !== chapter?.id).map(({ chapter: c }) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></div>

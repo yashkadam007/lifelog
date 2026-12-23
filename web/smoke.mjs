@@ -42,7 +42,8 @@ try {
   const trip = await call("/chapters", "POST", { title: "Winter break in Pune", type: "trip", start_day: day(-4), end_day: day(3), people: ["Asha"], stops: [{ title: "City", start_day: day(-4), end_day: day(-1) }, { title: "Hills", start_day: day(-1), end_day: day(3) }] });
   const habit = await call("/chapters", "POST", { title: "Half marathon", type: "habit", start_day: day(-60), end_day: day(40), rule_category: "exercise", rule_word: "run", goal: "Finish in under two hours" });
   await call("/chapters", "POST", { title: "Wedding", type: "home", start_day: day(20), end_day: day(24) });
-  await call("/chapters", "POST", { title: "Lake trip", type: "trip", start_day: day(-200), end_day: day(-195) });
+  await call("/chapters", "POST", { title: "Lake trip", type: "trip", start_day: day(-200), end_day: day(-195), people: ["Noor"], place: "Bluewater, Norland" });
+  await call("/chapters", "POST", { title: "Far north", type: "trip", start_day: day(30), end_day: day(36), people: ["Noor", "Ravi"], place: "Farland" });
 
   await call("/tasks", "POST", [{ title: "Change bike oil", day: today }, { title: "Get painting framed" }, { title: "Renew passport", day: day(9) }, { title: "Return library books", day: day(-2) }]);
   await call("/entries", "POST", [
@@ -100,7 +101,9 @@ try {
     await look("alltime", "/year/?year=all", "Kilometres run, by year");
     await look("people", "/people/", "Haven’t seen in a while");
     await look("person", "/person/?id=dev", "What you do together");
+    await look("person-trips", "/person/?id=noor", "Trips together · 6 days");
     await look("atlas", "/atlas/", "Upland");
+    await look("place-trips", `/place/?id=${(await call("/atlas")).places.find((c) => c.place.name === "Norland").place.id}`, "Trips here · 1");
     await look("place", `/place/?id=${(await call("/atlas")).places.find((c) => c.place.name === "Pune").place.id}`, "Inside Pune");
     await look("more", "/more/", "Totals and where your time went");
     await look("entry", `/entry/?id=${entries.find((e) => e.title === "Lunch").id}`, "Around this");
@@ -160,6 +163,7 @@ try {
   await page.getByText("year guessed").waitFor();
   const began = await page.getByLabel("Chapter starts").inputValue(), year = Number(began.slice(0, 4)) - 1;
   assert.ok(began <= today, "a trip in the past tense is in the past");
+  assert.equal(await page.getByLabel("Chapter place").inputValue(), "Goa");
   assert.deepEqual(await page.evaluate(faint), [], "the chapter preview has text that is hard to read");
   if (shots) await page.screenshot({ path: path.join(shots, process.env.DARK ? "phone-dark-chapter.png" : "phone-chapter.png") });
   await page.getByLabel("Chapter starts").fill(`${year}-03-10`);
@@ -173,6 +177,13 @@ try {
   const goa = (await call("/chapters")).chapters.find((c) => c.chapter.title === "Goa");
   assert.deepEqual([goa.chapter.start_day, goa.chapter.end_day], [`${year}-03-10`, `${year}-03-16`]);
   assert.deepEqual(goa.children.map((c) => [c.title, c.end_day]).sort(), [["Palolem", `${year}-03-16`], ["Panaji", `${year}-03-13`]]);
+  assert.deepEqual(goa.children.map((c) => c.place.path.join(", ")).sort(), ["Palolem, Goa", "Panaji, Goa"]);
+  await page.goto(`${base}/people/`);
+  await page.getByRole("link", { name: /Noor/ }).getByText("1 trip, 6 days").waitFor();
+  await page.getByRole("link", { name: /Ravi/ }).getByText("Next: in 30 days, Far north").waitFor();
+  await page.goto(`${base}/atlas/`);
+  await page.getByRole("link", { name: /^Goa/ }).getByText("1 trip · 7 days").waitFor();
+  assert.equal(await page.getByText("Farland").count(), 0, "a trip still to come isn't a place visited");
 
   // Starting now and finishing later, with the details inside.
   const phone = page, say = async (label, text) => { await phone.getByRole("button", { name: /^What did you do\? “/ }).click(); await phone.getByLabel(label).fill(text); };

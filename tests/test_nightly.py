@@ -27,13 +27,16 @@ def test_models_match_the_migrations(settings):
     with get_engine().connect() as connection:
         found = compare_metadata(MigrationContext.configure(connection), Base.metadata)
         # SQLAlchemy can't read the rules of a foreign key that was added to an existing table; SQLite can.
-        differences = [d for d in found if not (d[0].endswith("_fk") and d[1].table.name == "entries")]
+        differences = [
+            d for d in found if not (d[0].endswith("_fk") and d[1].table.name in ("entries", "chapters"))
+        ]
         assert differences == []
-        keys = connection.exec_driver_sql("PRAGMA foreign_key_list(entries)").fetchall()
-        assert {(k[3], k[2], k[6]) for k in keys} == {
-            ("parent_id", "entries", "SET NULL"),
-            ("place_id", "places", "SET NULL"),
-        }
+        for table in ("entries", "chapters"):
+            keys = connection.exec_driver_sql(f"PRAGMA foreign_key_list({table})").fetchall()
+            assert {(k[3], k[2], k[6]) for k in keys} == {
+                ("parent_id", table, "SET NULL"),
+                ("place_id", "places", "SET NULL"),
+            }
 
 
 def test_an_older_log_upgrades_without_losing_links(settings):

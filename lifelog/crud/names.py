@@ -3,7 +3,7 @@
 from sqlalchemy import delete, insert, select, update
 from sqlalchemy.orm import Session
 
-from lifelog.db.models import Entry, Label, Person, Place, chapter_people, entry_people
+from lifelog.db.models import Chapter, Entry, Label, Person, Place, chapter_people, entry_people
 from lifelog.errors import NotFound
 
 
@@ -114,6 +114,7 @@ def every_place(db: Session) -> list[Place]:
 
 def merge_places(db: Session, *, gone: Place, kept: Place) -> None:
     db.execute(update(Entry).where(Entry.place_id == gone.id).values(place_id=kept.id))
+    db.execute(update(Chapter).where(Chapter.place_id == gone.id).values(place_id=kept.id))
     db.execute(update(Place).where(Place.parent_id == gone.id).values(parent_id=kept.id))
     db.execute(delete(Place).where(Place.id == gone.id))
     db.expire_all()

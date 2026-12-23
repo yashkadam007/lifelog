@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Dialog } from "@/components/Dialog";
 import { useShell } from "@/components/Shell";
-import { EntryList, PersonChip, Problem, Shares, Stat } from "@/components/Views";
+import { count, EntryList, PersonChip, Problem, Shares, Stat, TripList } from "@/components/Views";
 import { announceChange, api, useApi } from "@/lib/api";
 import { awayText, hoursText, periodName } from "@/lib/time";
 import type { Person, PersonCard, PersonDetail } from "@/lib/types";
@@ -39,13 +39,15 @@ export default function PersonPage() {
   const { person, months } = data, most = Math.max(1, ...months.map(([, n]) => n));
   return <>
     <p className="crumbs"><Link href="/people/">All people</Link></p>
-    <header className="head"><div><h1>{person.name}</h1><span>{[person.relation, data.last && `last seen ${awayText(data.last.day, data.today)}`].filter(Boolean).join(" · ")}</span></div>
+    <header className="head"><div><h1>{person.name}</h1><span>{[person.relation, data.last_day && `last seen ${awayText(data.last_day, data.today)}`].filter(Boolean).join(" · ")}</span></div>
       <div className="head-tools"><button className="button" onClick={() => setEditing(true)}>Edit or merge</button></div></header>
-    <div className="stats"><Stat value={data.times} label={data.times === 1 ? "time together" : "times together"} /><Stat value={data.minutes ? hoursText(data.minutes) : "–"} label="together" /><Stat value={data.first_day?.slice(0, 4) ?? "–"} label="first logged" /><Stat value={data.last ? awayText(data.last.day, data.today) : "–"} label="last time" /></div>
+    <div className="stats">{data.times > 0 || !data.trips ? <Stat value={data.times} label={data.times === 1 ? "time together" : "times together"} /> : <Stat value={data.trips} label={data.trips === 1 ? "trip together" : "trips together"} />}
+      {data.minutes > 0 || !data.trips ? <Stat value={data.minutes ? hoursText(data.minutes) : "–"} label="together" /> : <Stat value={data.trip_days} label={data.trip_days === 1 ? "day on trips" : "days on trips"} />}<Stat value={data.first_day?.slice(0, 4) ?? "–"} label="first logged" /><Stat value={data.last_day ? awayText(data.last_day, data.today) : "–"} label="last time" /></div>
     <div className="columns">
       <div className="stack">
-        <section className="panel"><h2>Times together, by month</h2><div className="bars low" role="img" aria-label={months.map(([m, n]) => `${periodName(m)} ${n}`).join(", ")}>{months.map(([m, n]) => <div key={m}><small>{n || ""}</small><i style={{ height: `${(n / most) * 100}%` }} /><small>{periodName(m)}</small></div>)}</div></section>
-        <EntryList entries={data.entries} few={15} />
+        <TripList chapters={data.chapters} title={data.trips ? `Trips together · ${count(data.trip_days, "day")}` : "Chapters together"} />
+        {data.entries.length > 0 && <section className="panel"><h2>Times together, by month</h2><div className="bars low" role="img" aria-label={months.map(([m, n]) => `${periodName(m)} ${n}`).join(", ")}>{months.map(([m, n]) => <div key={m}><small>{n || ""}</small><i style={{ height: `${(n / most) * 100}%` }} /><small>{periodName(m)}</small></div>)}</div></section>}
+        {data.entries.length > 0 && <EntryList entries={data.entries} few={15} />}
       </div>
       <aside>
         {person.note && <section className="panel"><h2>Note</h2><p className="prose">{person.note}</p></section>}

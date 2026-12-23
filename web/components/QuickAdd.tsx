@@ -325,7 +325,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
       }
       if (chapter) {
         const { guessed: _, ...body } = chapter;
-        const { id } = await api<{ id: string }>("/chapters", "POST", { ...body, said: text.trim() });
+        const { id } = await api<{ id: string }>("/chapters", "POST", { ...body, place: chapter.place?.trim() ?? "", said: text.trim() });
         announceChange();
         discard();
         toast({
@@ -627,6 +627,23 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
                 ))}
               </select>
               {chapter.guessed.includes("type") && <span className="guess">guessed</span>}
+            </div>
+            <div className="field">
+              <span>Where</span>
+              <input
+                aria-label="Chapter place"
+                list="chapter-places"
+                value={chapter.place ?? ""}
+                maxLength={160}
+                placeholder="City, country"
+                onChange={(e) => setChapter({ ...chapter, place: e.target.value, guessed: chapter.guessed.filter((g) => g !== "place") })}
+              />
+              {chapter.guessed.includes("place") && <span className="guess">guessed</span>}
+              <datalist id="chapter-places">
+                {status?.places.map((p) => (
+                  <option key={p} value={p} />
+                ))}
+              </datalist>
             </div>
             {!!chapter.people.length && (
               <div className="field">

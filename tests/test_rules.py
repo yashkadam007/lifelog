@@ -147,6 +147,23 @@ def test_a_trip_takes_its_year_from_the_tense(text, start, end):
     assert (chapter.title, chapter.start_day, chapter.end_day, chapter.stops) == ("Norway", start, end, [])
 
 
+@pytest.mark.parametrize(
+    ("text", "place"),
+    [
+        ("Norway 12-26 Oct with Robin", "Norway"),
+        ("went to new york 12-26 Oct", "New York"),
+        ("Winter break in Pune 12-26 Oct", "Pune"),
+        ("winter break 12-26 Oct", None),
+        ("Sam's wedding 12-14 Oct", None),
+        ("went to visit parents 12-14 Oct", None),
+        ("exam prep 12-26 Oct", None),
+    ],
+)
+def test_where_a_trip_went(text, place):
+    chapter = parse(text).chapter
+    assert (chapter.place, "place" in chapter.guessed) == (place, place is not None)
+
+
 def test_a_range_of_days_is_a_chapter():
     chapter = parse("Japan 12–26 Oct with Robin, Tokyo then Kyoto").chapter
     assert (chapter.title, chapter.start_day, chapter.end_day) == (

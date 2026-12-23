@@ -154,6 +154,7 @@ class Chapter(Base):
     start_day: Mapped[date]
     end_day: Mapped[date | None]
     parent_id: Mapped[str | None] = mapped_column(ForeignKey("chapters.id", ondelete="SET NULL"), index=True)
+    place_id: Mapped[str | None] = mapped_column(ForeignKey("places.id", ondelete="SET NULL"), index=True)
     rule_category: Mapped[str | None]
     rule_word: Mapped[str | None]
     goal: Mapped[str] = mapped_column(default="")
@@ -161,6 +162,7 @@ class Chapter(Base):
     said: Mapped[str | None] = mapped_column(Text)  # the words typed into quick add
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
+    place: Mapped[Place | None] = relationship(lazy="selectin")
     people: Mapped[list[Person]] = relationship(
         secondary=chapter_people, lazy="selectin", order_by=Person.name
     )

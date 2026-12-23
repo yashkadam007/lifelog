@@ -25,7 +25,7 @@ export interface EntryValues {
 
 export interface Chapter {
   id: string; title: string; type: ChapterType; start_day: string; end_day: string | null; parent_id: string | null;
-  rule_category: Category | null; rule_word: string | null; goal: string; note: string; people: string[];
+  rule_category: Category | null; rule_word: string | null; goal: string; note: string; people: string[]; place: Place | null;
 }
 
 export interface Summary {
@@ -55,7 +55,7 @@ export interface ChapterDetail extends ChapterCard {
 
 export interface DraftEntry extends Omit<EntryValues, "note"> { guessed: string[] }
 export interface DraftChapter {
-  title: string; type: ChapterType; start_day: string; end_day: string; people: string[];
+  title: string; type: ChapterType; start_day: string; end_day: string; place: string | null; people: string[];
   stops: { title: string; start_day: string; end_day: string }[]; guessed: string[];
 }
 export interface Correction {entry: Entry; changes: Record<string,unknown>; before: Record<string,unknown>}
@@ -106,12 +106,12 @@ export interface YearView {
 }
 
 export interface Person { id: string; name: string; relation: string; note: string }
-export interface PersonCard { person: Person; times: number; minutes: number; last: Entry | null; often: string[] }
+export interface PersonCard { person: Person; times: number; minutes: number; last: Entry | null; often: string[]; trips: number; trip_days: number; last_day: string | null; chapters: Chapter[] }
 export interface PersonDetail extends PersonCard {
   today: string; first_day: string | null; months: [string, number][]; together: [string, number][]; also: [string, number][]; places: [string, number][]; entries: Entry[];
 }
 
 export interface AtlasPlace extends Place { parent_id: string | null }
-export interface PlaceCard { place: AtlasPlace; visits: number; days: number; minutes: number; run_km: number; first_day: string | null; last_day: string | null }
+export interface PlaceCard { place: AtlasPlace; visits: number; trips: number; days: number; minutes: number; run_km: number; first_day: string | null; last_day: string | null }
 export interface Atlas { today: string; places: PlaceCard[]; foods: { name: string; times: number; last: Entry }[] }
-export interface PlaceDetail extends PlaceCard { today: string; around: AtlasPlace[]; children: PlaceCard[]; entries: Entry[]; foods: [string, number][]; people: [string, number][] }
+export interface PlaceDetail extends PlaceCard { today: string; around: AtlasPlace[]; children: PlaceCard[]; entries: Entry[]; foods: [string, number][]; people: [string, number][]; chapters: Chapter[] }

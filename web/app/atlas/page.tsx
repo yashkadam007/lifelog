@@ -1,12 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { Problem } from "@/components/Views";
+import { count, Problem } from "@/components/Views";
 import { useApi } from "@/lib/api";
 import { awayText, daysBetween, km } from "@/lib/time";
 import type { Atlas, PlaceCard } from "@/lib/types";
 
-const placeFacts = (c: PlaceCard) => [`${c.visits} ${c.visits === 1 ? "visit" : "visits"}`, c.days > 1 && `${c.days} days`, c.run_km > 0 && `${km(c.run_km)} run`].filter(Boolean).join(" · ");
+const placeFacts = (c: PlaceCard) => [c.trips > 0 && count(c.trips, "trip"), c.visits > 0 && count(c.visits, "visit"), c.days > 1 && `${c.days} days`, c.run_km > 0 && `${km(c.run_km)} run`].filter(Boolean).join(" · ");
 const A_WHILE = 180;
 
 function Branch({ card, all, today }: { card: PlaceCard; all: PlaceCard[]; today: string }) {
@@ -21,13 +21,13 @@ export default function AtlasPage() {
   if (!data) return <Problem text={error} />;
   const { today, places, foods } = data, here = new Set(places.map((c) => c.place.id));
   const roots = places.filter((c) => !c.place.parent_id || !here.has(c.place.parent_id));
-  const missed = places.filter((c) => c.visits > 1 && daysBetween(c.last_day!, today) > A_WHILE).slice(0, 8);
+  const missed = places.filter((c) => c.visits + c.trips > 1 && daysBetween(c.last_day!, today) > A_WHILE).slice(0, 8);
   return <>
     <Problem text={error} />
     <header className="head"><div><h1>Atlas</h1><p className="lead">Everywhere you’ve been and what you ate.</p></div>
       <div className="head-tools"><div className="tabs">{([["places", `Places · ${places.length}`], ["food", `Food · ${foods.length}`]] as const).map(([key, name]) => <button key={key} aria-current={tab === key ? "page" : undefined} onClick={() => setTab(key)}>{name}</button>)}</div></div></header>
     {tab === "places" ? <>
-      {!places.length && <section className="panel empty"><strong>No places yet</strong><p>Say where you were, like “lunch at Corner Cafe, Pune”. The city collects everything inside it.</p></section>}
+      {!places.length && <section className="panel empty"><strong>No places yet</strong><p>Say where you were, like “lunch at Corner Cafe, Pune”, or log a trip. The city collects everything inside it.</p></section>}
       {places.length > 0 && <ul className="panel tree">{roots.map((c) => <Branch key={c.place.id} card={c} all={places} today={today} />)}</ul>}
       {missed.length > 0 && <section><h2 className="eyebrow">Haven’t been back in a while</h2><div className="row">{missed.map((c) => <Link key={c.place.id} className="chip" href={`/place/?id=${c.place.id}`}>{c.place.name} · {awayText(c.last_day!, today)}</Link>)}</div></section>}
     </> : <>

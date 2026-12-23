@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
 import { Fragment, useState } from "react";
-import { addDays, addMonths, duration, entryName, km, mondayOf, shortDay } from "@/lib/time";
-import type { Entry } from "@/lib/types";
+import { addDays, addMonths, dateRange, duration, entryName, km, mondayOf, shortDay } from "@/lib/time";
+import type { Chapter, Entry } from "@/lib/types";
 import { Icon } from "./Icon";
 
 export function ViewTabs({ here, day }: { here: "day" | "week" | "month"; day: string }) {
@@ -20,6 +20,13 @@ export function Stepper({ unit, day }: { unit: "day" | "week" | "month"; day: st
 
 export function PersonChip({ name, count }: { name: string; count?: number }) {
   return <Link className="person" href={`/person/?id=${encodeURIComponent(name)}`}><i>{[...name][0]}</i>{name}{count !== undefined && <small>{count}</small>}</Link>;
+}
+
+export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export function TripList({ chapters, title = "Trips" }: { chapters: Chapter[]; title?: string }) {
+  if (!chapters.length) return null;
+  return <section className="panel"><h2>{title}</h2>{chapters.map((c) => <Link className="line" key={c.id} href={`/chapter/?id=${c.id}`}><span>{c.title}</span><small>{dateRange(c.start_day, c.end_day)}</small></Link>)}</section>;
 }
 
 /** Labelled bars, longest first. */

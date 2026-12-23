@@ -64,7 +64,7 @@ def as_json(db: Session) -> dict[str, Any]:
             {
                 "id": c.id, "title": c.title, "type": c.type, "start": c.start_day.isoformat(),
                 "end": c.end_day.isoformat() if c.end_day else None, "inside": titles.get(c.parent_id or ""),
-                "people": [p.name for p in c.people], "goal": c.goal, "note": c.note, "said": c.said,
+                "people": [p.name for p in c.people], "goal": c.goal, "note": c.note, "said": c.said, "place": ", ".join(c.place.path) if c.place else None,
                 "rule": {"category": categories.get(c.rule_category or ""), "word": c.rule_word},
             }
             for c in chapters

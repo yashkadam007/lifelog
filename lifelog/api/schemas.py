@@ -81,6 +81,7 @@ class ChapterOut(View):
     start_day: date
     end_day: date | None
     parent_id: str | None
+    place: PlaceOut | None
     rule_category: str | None
     rule_word: str | None
     goal: str
@@ -243,6 +244,10 @@ class PersonCardOut(View):
     minutes: int
     last: EntryOut | None
     often: list[str]
+    trips: int
+    trip_days: int
+    last_day: date | None
+    chapters: list[ChapterOut]
 
 
 class PersonDetailOut(PersonCardOut):
@@ -262,6 +267,7 @@ class AtlasPlaceOut(PlaceOut):
 class PlaceCardOut(View):
     place: AtlasPlaceOut
     visits: int
+    trips: int
     days: int
     minutes: int
     run_km: float
@@ -288,6 +294,7 @@ class PlaceDetailOut(PlaceCardOut):
     entries: list[EntryOut]
     foods: list[tuple[str, int]]
     people: list[tuple[str, int]]
+    chapters: list[ChapterOut]
 
 
 class CategoryOut(View):

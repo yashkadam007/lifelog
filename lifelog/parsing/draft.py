@@ -52,6 +52,7 @@ class DraftChapter(BaseModel):
     type: ChapterType = ChapterType.TRIP
     start_day: date
     end_day: date
+    place: str | None = None
     people: list[str] = Field(default_factory=list)
     stops: list[DraftStop] = Field(default_factory=list)
     guessed: list[str] = Field(default_factory=list)

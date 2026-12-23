@@ -1,4 +1,4 @@
-"""Time with people: who, how much, and when last."""
+"""Time with people: who, how much, and when last. Trips together count in days, not hours."""
 
 from collections import Counter
 from dataclasses import dataclass
@@ -8,11 +8,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from lifelog.config import get_settings
+from lifelog.crud import chapters as chapter_crud
 from lifelog.crud import entries as entry_crud
 from lifelog.crud import names as name_crud
-from lifelog.db.models import Entry, Person
+from lifelog.db.models import Chapter, Entry, Person
 from lifelog.errors import Invalid
 from lifelog.services.summaries import happened, minutes, outermost, people_counts
+from lifelog.services.trips import travelled
 
 
 class PersonChange(BaseModel):
@@ -28,6 +30,10 @@ class PersonCard:
     minutes: int
     last: Entry | None
     often: list[str]
+    trips: int
+    trip_days: int
+    last_day: date | None  # of an entry or a trip, whichever is later
+    chapters: list[Chapter]  # newest first, including those still to come
 
 
 @dataclass
@@ -42,18 +48,30 @@ class PersonDetail(PersonCard):
 
 
 def everyone(db: Session) -> list[PersonCard]:
-    """Everyone with something in the log, most time first."""
+    """Everyone with an entry or a chapter in the log, most time first."""
+    today = get_settings().now().date()
     together: dict[str, list[Entry]] = {}
     for entry in happened(entry_crud.between(db, None, None)):
         for person in entry.people:
             together.setdefault(person.id, []).append(entry)
-    cards = [_card(p, together[p.id]) for p in name_crud.everyone(db) if p.id in together]
-    return sorted(cards, key=lambda c: (-c.minutes, -c.times, c.person.name))
+    shared: dict[str, list[Chapter]] = {}
+    for chapter in chapter_crud.everything(db):
+        for person in chapter.people:
+            shared.setdefault(person.id, []).append(chapter)
+    cards = [
+        _card(p, together.get(p.id, []), shared.get(p.id, []), today)
+        for p in name_crud.everyone(db)
+        if p.id in together or p.id in shared
+    ]
+    return sorted(cards, key=lambda c: (-c.minutes, -c.times, -c.trip_days, c.person.name))
 
 
 def detail(db: Session, key: str) -> PersonDetail:
     person, today = name_crud.person(db, key), get_settings().now().date()
     entries = [e for e in happened(entry_crud.between(db, None, None)) if person in e.people]
+    chapters = [c for c in chapter_crud.everything(db) if person in c.people]
+    trips, days = travelled(chapters, today)
+    also = Counter(dict(people_counts(entries))) + Counter(p.name for c in trips for p in c.people)
     outer = outermost(entries)
     labels = [
         f"{y}-{m + 1:02}"
@@ -61,12 +79,12 @@ def detail(db: Session, key: str) -> PersonDetail:
     ]
     months = Counter(e.day.isoformat()[:7] for e in outer)
     return PersonDetail(
-        **vars(_card(person, entries)),
+        **vars(_card(person, entries, chapters, today)),
         today=today,
-        first_day=entries[0].day if entries else None,
+        first_day=min([*days, *(e.day for e in entries[:1])], default=None),
         months=[(label, months[label]) for label in labels],
         together=Counter(e.category for e in outer).most_common(),
-        also=[(name, n) for name, n in people_counts(entries) if name != person.name][:8],
+        also=[(name, n) for name, n in also.most_common() if name != person.name][:8],
         places=Counter(e.place.name for e in entries if e.place).most_common(8),
         entries=entries[::-1],
     )
@@ -103,7 +121,8 @@ def merge(db: Session, person_id: str, into: str) -> Person:
     return name_crud.person(db, kept.id)
 
 
-def _card(person: Person, entries: list[Entry]) -> PersonCard:
+def _card(person: Person, entries: list[Entry], chapters: list[Chapter], today: date) -> PersonCard:
+    trips, days = travelled(chapters, today)
     outer = outermost(entries)
     titles = Counter(e.title.lower() for e in entries)
     return PersonCard(
@@ -112,4 +131,8 @@ def _card(person: Person, entries: list[Entry]) -> PersonCard:
         minutes=minutes(entries),
         last=entries[-1] if entries else None,
         often=[title for title, _ in titles.most_common(3)],
+        trips=len(trips),
+        trip_days=len(days),
+        last_day=max([*days, *(e.day for e in entries[-1:])], default=None),
+        chapters=chapters,
     )
