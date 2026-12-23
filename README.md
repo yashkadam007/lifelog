@@ -62,6 +62,12 @@ Quick add works with built-in rules alone. To have Claude refine them, put an AP
 
 Claude is sent the sentence, the date and time, and the names and words of your categories. Nothing else in your log leaves the server.
 
+To track cost and failures, point the bridge at a [Langfuse](https://langfuse.com/self-hosting) project, ideally one you host yourself. It reports the model, token counts, timing and outcome of each call, never the sentence or the answer. Put this in `~/.config/lifelog/langfuse.json`, readable only by you, then restart `lifelog-claude`:
+
+```json
+{"url": "http://127.0.0.1:3100", "project": "lifelog", "secret_key": "sk-lf-..."}
+```
+
 ## Forgotten passcode
 
 ```bash
