@@ -18,12 +18,15 @@ function Itinerary({ chapter, entries, stops, today }: { chapter: Chapter; entri
   const has = new Set(entries.map((e) => e.day)), every = [...new Set([...entries.map((e) => e.day), ...(length <= LONG ? daysFrom(chapter.start_day, length) : [])])].sort();
   const days = length <= LONG ? every : [...every].reverse(), shown = all ? days : days.slice(0, LONG);
   const mark = (d: string) => stops.filter((s) => s.start_day === d);
+  // In a longer list, empty days in a row take one line.
+  const quiet = (d?: string) => !!d && !wide && d < today && !has.has(d), rows: [string, string][] = [];
+  for (const d of shown) { const row = rows.at(-1); if (row && quiet(d) && quiet(row[1]) && !mark(d).length) row[1] = d; else rows.push([d, d]); }
   if (!entries.length && last < today) return <p className="dim">Nothing logged on these days. <button className="lk" onClick={() => log({ day: chapter.start_day })}>Add something you remember</button></p>;
   return <>{wide && stops.length > 0 && <div className="stopline" style={{ height: Math.max(...bands(stops, chapter.start_day, length).map((b) => b.row + 1)) * 28 }}><Bands chapters={stops} from={chapter.start_day} days={length} height={28} /></div>}
-    <div className={`itin ${wide ? "wide" : ""}`} style={wide ? { gridTemplateColumns: `repeat(${length}, minmax(0, 1fr))` } : undefined}>{shown.map((d) => <section key={d} className={d === today ? "is" : ""}>
+    <div className={`itin ${wide ? "wide" : ""}`} style={wide ? { gridTemplateColumns: `repeat(${length}, minmax(0, 1fr))` } : undefined}>{rows.map(([d, until]) => <section key={d} className={d === today ? "is" : ""}>
       {mark(d).map((s) => <Link key={s.id} className="stoph" href={`/chapter/?id=${s.id}`}>{s.title}, {span(s.start_day, s.end_day, today)}</Link>)}
       <h2><Link href={`/?day=${d}`}>{length > LONG ? dayMonth(d) : Number(d.slice(8))} <small>{weekdayShort(d)}</small></Link></h2>
-      <ul>{entries.filter((e) => e.day === d).map((e) => <li key={e.id}><Link href={`/entry/?id=${e.id}`}><Kind of={e.category} size={13} className={e.status} /><span>{entryName(e)}</span></Link></li>)}{!has.has(d) && <li><small>{d > today ? "Open" : "Nothing logged"}</small></li>}</ul></section>)}</div>
+      <ul>{entries.filter((e) => e.day === d).map((e) => <li key={e.id}><Link href={`/entry/?id=${e.id}`}><Kind of={e.category} size={13} className={e.status} /><span>{entryName(e)}</span></Link></li>)}{!has.has(d) && <li><small>{d > today ? "Open" : until === d ? "Nothing logged" : `Nothing logged through ${dayMonth(until)}`}</small></li>}</ul></section>)}</div>
     {days.length > shown.length && <button className="lk" onClick={() => setAll(true)}>Show all {days.length} days</button>}</>;
 }
 

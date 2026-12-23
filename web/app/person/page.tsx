@@ -42,7 +42,7 @@ export default function PersonPage() {
     <Head icon={<Avatar name={person.name} />} title={person.name} lead={facts.length ? `${facts.join(". ")}.` : undefined}><button className="btn" onClick={() => setEditing(true)}>Edit or merge</button></Head>
     {data.entries.length > 0 && <><h2>Every time together</h2><Units entries={data.entries} today={today} label="Times together" /></>}
     <div className="cols">
-      <div>{data.entries.length ? <EntryRows entries={data.entries} today={today} /> : <p className="dim">Nothing logged together yet. Mention {person.name} in an entry and it will show here.</p>}</div>
+      <div>{data.entries.length ? <EntryRows entries={data.entries} today={today} /> : <p className="dim">Nothing logged together {data.trip_days > 0 ? "outside the trips" : "yet"}. Mention {person.name} in an entry and it will show here.</p>}</div>
       <aside>
         {person.note && <section><h2>Note</h2><p className="prose">{person.note}</p></section>}
         {data.chapters.length > 0 && <section><h2>Trips{data.trip_days > 0 && <small> {count(data.trip_days, "day")}</small>}</h2><ChapterLines chapters={data.chapters} today={today} /></section>}

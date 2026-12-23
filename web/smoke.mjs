@@ -110,7 +110,7 @@ try {
     await look("alltime", "/year/?year=all", "Where the time went");
     await look("people", "/people/", "Mention someone when you log");
     await look("person", "/person/?id=dev", "What you do together");
-    await look("person-trips", "/person/?id=noor", "Mention Noor in an entry");
+    await look("person-trips", "/person/?id=noor", "Nothing logged together outside the trips");
     await look("atlas", "/atlas/", "Upland");
     await look("place-trips", `/place/?id=${(await call("/atlas")).places.find((c) => c.place.name === "Norland").place.id}`, "Trips here");
     await look("place", `/place/?id=${(await call("/atlas")).places.find((c) => c.place.name === "Pune").place.id}`, "Inside Pune");
