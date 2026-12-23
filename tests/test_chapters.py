@@ -61,6 +61,14 @@ def test_choices_beat_dates(api, add, chapter):
     assert titles(api, trip) == ["Bought tickets"]
 
 
+def test_a_chapter_keeps_the_words_it_came_from(api, chapter):
+    trip = chapter("Goa", "2026-10-12", "2026-10-26", said="went to Goa 12 to 26 Oct")
+    body = {"title": "Goa again", "type": "trip", "start_day": "2026-10-12", "end_day": "2026-10-26"}
+    assert api.put(f"/api/chapters/{trip}", json=body).status_code == 200
+    (saved,) = api.get("/api/export.json").json()["chapters"]
+    assert (saved["title"], saved["said"]) == ("Goa again", "went to Goa 12 to 26 Oct")
+
+
 def test_nesting_rules(api, chapter):
     japan = chapter(
         "Japan",

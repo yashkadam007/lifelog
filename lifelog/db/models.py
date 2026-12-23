@@ -158,6 +158,7 @@ class Chapter(Base):
     rule_word: Mapped[str | None]
     goal: Mapped[str] = mapped_column(default="")
     note: Mapped[str] = mapped_column(Text, default="")
+    said: Mapped[str | None] = mapped_column(Text)  # the words typed into quick add
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
     people: Mapped[list[Person]] = relationship(

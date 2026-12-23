@@ -156,9 +156,23 @@ try {
 
   await page.goto(`${base}/`);
   await page.getByRole("button", { name: /What did you do/ }).click();
-  await page.getByLabel("What did you do?").fill("Goa 10–15 Mar with Dev");
+  await page.getByLabel("What did you do?").fill("went to Goa from 10–15 Mar with Dev, Panaji then Palolem");
+  await page.getByText("year guessed").waitFor();
+  const began = await page.getByLabel("Chapter starts").inputValue(), year = Number(began.slice(0, 4)) - 1;
+  assert.ok(began <= today, "a trip in the past tense is in the past");
+  assert.deepEqual(await page.evaluate(faint), [], "the chapter preview has text that is hard to read");
+  if (shots) await page.screenshot({ path: path.join(shots, process.env.DARK ? "phone-dark-chapter.png" : "phone-chapter.png") });
+  await page.getByLabel("Chapter starts").fill(`${year}-03-10`);
+  assert.equal(await page.getByLabel("Chapter ends").inputValue(), `${year}-03-15`, "the end follows the start");
+  assert.equal(await page.getByText("year guessed").count(), 0);
+  await page.getByLabel("Chapter ends").fill(`${year}-03-09`);
+  assert.ok(await page.getByRole("button", { name: "Create" }).isDisabled(), "a trip can't end before it starts");
+  await page.getByLabel("Chapter ends").fill(`${year}-03-16`);
   await page.getByRole("button", { name: "Create" }).click();
   await page.getByRole("heading", { name: "Goa" }).waitFor();
+  const goa = (await call("/chapters")).chapters.find((c) => c.chapter.title === "Goa");
+  assert.deepEqual([goa.chapter.start_day, goa.chapter.end_day], [`${year}-03-10`, `${year}-03-16`]);
+  assert.deepEqual(goa.children.map((c) => [c.title, c.end_day]).sort(), [["Palolem", `${year}-03-16`], ["Panaji", `${year}-03-13`]]);
 
   // Starting now and finishing later, with the details inside.
   const phone = page, say = async (label, text) => { await phone.getByRole("button", { name: /^What did you do\? “/ }).click(); await phone.getByLabel(label).fill(text); };

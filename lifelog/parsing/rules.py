@@ -45,6 +45,11 @@ FINISHED = (
 )
 STARTED = rf"^(?:{SPEAKER}\s+)*(?:going|heading|stepping|off to|leaving|starting|started|boarding)\b|\bnow$"
 DID = r"(?:had|ate|met|saw|watched|went|bought|did|played|visited|walked|drove|picked|got)"
+# Words that mean it already happened. "Got" and "bought tickets" are left out: they can point ahead.
+PAST = (
+    r"\b(?:had|ate|met|saw|watched|went|did|played|visited|walked|drove|flew|ran|hiked|stayed|travell?ed|toured|"
+    r"attended|came|was|were|took|spent|celebrated|bought(?!.*\btickets?\b))\b"
+)
 LATE_WORDS = {
     "evening",
     "night",
@@ -169,14 +174,17 @@ def _task(words: str, now: datetime) -> DraftTask | None:
     )
 
 
-def _nearest(day_number: int, month: int, year: int | None, today: date) -> date | None:
-    """A date with no year means whichever year puts it closest to today."""
+def _nearest(day_number: int, month: int, year: int | None, today: date, past: bool = False) -> date | None:
+    """A date with no year means whichever year puts it closest to today, or the last one if it's in the past."""
     options = []
-    for candidate in [year] if year else [today.year - 1, today.year, today.year + 1]:
+    # Four years back always reaches a 29 February.
+    for candidate in [year] if year else range(today.year - (4 if past else 1), today.year + 2):
         try:
-            options.append(date(candidate, month, day_number))
+            found = date(candidate, month, day_number)
         except ValueError:
             continue
+        if year or not past or found <= today:
+            options.append(found)
     return min(options, key=lambda d: abs((d - today).days), default=None)
 
 
@@ -184,14 +192,38 @@ def _month(name: str) -> int:
     return MONTHS.index(name[:3].lower()) + 1
 
 
+def _span(
+    first: tuple[int, int], last: tuple[int, int], year: int | None, today: date, past: bool
+) -> tuple[date, date] | None:
+    """The start and end of "28 March to 6 April". A trip that is under way has started, but not ended."""
+    end = _nearest(*last, year, today)
+    if end is None:
+        return None
+    for ends in (end, _nearest(*last, None, today, past=True) if past and not year else None):
+        if ends is None:
+            continue
+        for candidate_year in (ends.year, ends.year - 1):
+            try:
+                start = date(candidate_year, first[1], first[0])
+            except ValueError:
+                return None
+            if start <= ends:
+                break
+        if start >= ends:
+            return None
+        if year or not past or start <= today:
+            return start, ends
+    return None
+
+
 def _chapter(text: str, today: date) -> DraftChapter | None:
     forms = [
         (
-            rf"\b{DAY_NUMBER}\s*(?:{MONTH})?\s*(?:-|to|until|till)\s*{DAY_NUMBER}\s+{MONTH}(?:\s+(\d{{4}}))?",
+            rf"\b(?:(?:from|on|during)\s+)?{DAY_NUMBER}\s*(?:{MONTH})?\s*(?:-|to|until|till)\s*{DAY_NUMBER}\s+{MONTH}(?:\s+(\d{{4}}))?",
             (1, 2, 3, 4),
         ),
         (
-            rf"\b{MONTH}\s+{DAY_NUMBER}\s*(?:-|to|until|till)\s*(?:{MONTH}\s+)?{DAY_NUMBER}\b(?:,?\s+(\d{{4}}))?",
+            rf"\b(?:(?:from|on|during)\s+)?{MONTH}\s+{DAY_NUMBER}\s*(?:-|to|until|till)\s*(?:{MONTH}\s+)?{DAY_NUMBER}\b(?:,?\s+(\d{{4}}))?",
             (2, 1, 4, 3),
         ),
     ]
@@ -201,26 +233,29 @@ def _chapter(text: str, today: date) -> DraftChapter | None:
             continue
         year = int(match[5]) if match[5] else None
         first, last = match[m1] or match[m2], match[m2] or match[m1]
-        end = _nearest(int(match[d2]), _month(last), year, today)
-        if end is None:
+        span = _span(
+            (int(match[d1]), _month(first)),
+            (int(match[d2]), _month(last)),
+            year,
+            today,
+            past=bool(re.search(PAST, text, re.I)),
+        )
+        if span is None:
             return None
-        start = None
-        for candidate_year in (end.year, end.year - 1):
-            try:
-                start = date(candidate_year, _month(first), int(match[d1]))
-            except ValueError:
-                return None
-            if start <= end:
-                break
-        if start is None or start >= end:
-            return None
+        start, end = span
         before, after = text[: match.start()], text[match.end() :]
         rest = _Text(f"{before}{CUT}{after}", set())
         # "with Robin, Tokyo then Kyoto": a list joined by "then" is stops, not more people.
         route = rest.take(rf"(?:^|[,¦])\s*([^,¦]+(?:\s*(?:\bthen\b|{ARROW})\s*[^,¦]+)+)\s*$")
         people = _people(rest)
         title, *others = [p for p in (_tidy(p) for p in re.split(r"[¦,]", rest.rest)) if p] or ["New chapter"]
-        title = re.sub(r"^(?:trip to|visit to|went to|visited|going to)\s+", "", title, flags=re.I)
+        title = re.sub(
+            r"^(?:(?:i|we)\s+)?(?:(?:went on|took|had)\s+)?(?:(?:a|my|our|the)\s+)?"
+            r"(?:trip to|visit to|went to|visited|going to|was in|were in|stayed in)\s+",
+            "",
+            title,
+            flags=re.I,
+        )
         if route:
             others.append(route[1])
         names = [_tidy(n) for o in others for n in re.split(rf"\bthen\b|\band\b|{ARROW}", o, flags=re.I)]
@@ -248,7 +283,7 @@ def _entry(
     part: str, now: datetime, default_day: date, known: list[CategoryWords]
 ) -> tuple[DraftEntry, bool]:
     text = _Text(part, set(re.findall(r"[a-z]+", part.lower())))
-    day, said_day = _day(text, now.date(), default_day)
+    day, said_day = _day(text, now.date(), default_day, past=bool(re.search(PAST, part, re.I)))
     category = guess_category(text.rest, known)
     text.guessed.add("category")
     activity = next((a for a, words in ACTIVITIES.items() if text.words & set(words.split())), None)
@@ -291,7 +326,7 @@ def _entry(
     return entry, said_day
 
 
-def _day(text: _Text, today: date, default: date) -> tuple[date, bool]:
+def _day(text: _Text, today: date, default: date, past: bool = False) -> tuple[date, bool]:
     if match := text.take(r"\b(\d{4})-(\d{2})-(\d{2})\b"):
         try:
             return date(int(match[1]), int(match[2]), int(match[3])), True
@@ -302,7 +337,8 @@ def _day(text: _Text, today: date, default: date) -> tuple[date, bool]:
         (rf"\b(?:on\s+)?{MONTH}\s+{DAY_NUMBER}\b(?!:)(?:,?\s+(\d{{4}}))?", 2, 1),
     ):
         if match := text.take(pattern):
-            found = _nearest(int(match[d]), _month(match[m]), int(match[3]) if match[3] else None, today)
+            year = int(match[3]) if match[3] else None
+            found = _nearest(int(match[d]), _month(match[m]), year, today, past)
             if found:
                 if not match[3]:
                     text.guessed.add("day")

@@ -42,6 +42,7 @@ class StopInput(BaseModel):
 
 class NewChapter(ChapterInput):
     stops: list[StopInput] = Field(default_factory=list, max_length=30)
+    said: str | None = Field(default=None, max_length=1000)
 
 
 @dataclass
@@ -61,7 +62,7 @@ class ChapterDetail(ChapterCard):
 
 
 def create(db: Session, item: NewChapter) -> Chapter:
-    chapter = Chapter()
+    chapter = Chapter(said=item.said)
     _apply(db, chapter, item)
     db.add(chapter)
     db.flush()

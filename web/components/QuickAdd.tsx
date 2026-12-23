@@ -45,6 +45,11 @@ export interface Backup {
   throughout: string[];
   parsed: string;
 }
+/** Stops share the trip's nights evenly, as the server's first guess does. */
+const splitStops = (stops: DraftChapter["stops"], start: string, end: string) => {
+  const edge = (i: number) => addDays(start, Math.round((i * daysBetween(start, end)) / stops.length));
+  return stops.map((s, i) => ({ ...s, start_day: edge(i), end_day: edge(i + 1) }));
+};
 const randomKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
 
 function display(field: string, value: unknown) {
@@ -104,6 +109,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
   const [end, setEnd] = useState<string | null>(backup?.end ?? null);
   const settled = useRef(false); // sorted into entries and to-dos by hand, so a later reading must not undo it
   const [filed, setFiled] = useState(0);
+  const counting = useRef<AbortController>(null);
   const [thinking, setThinking] = useState(false);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -168,6 +174,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
 
   useEffect(() => {
     if (restored.current) return;
+    counting.current?.abort();
     const words = text.trim();
     setEdits(null);
     setChosen(undefined);
@@ -252,6 +259,18 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
       }),
     );
 
+  const setDates = (start: string, end: string) => {
+    if (!chapter) return;
+    const guessed = chapter.guessed.filter((g) => g !== "year");
+    setChapter({ ...chapter, start_day: start, end_day: end, stops: splitStops(chapter.stops, start, end), guessed });
+    counting.current?.abort();
+    const { signal } = (counting.current = new AbortController());
+    setFiled(0);
+    api<{ entries: Entry[] }>(`/range?start=${start}&end=${end}`, "GET", undefined, signal)
+      .then((found) => !signal.aborted && setFiled(found.entries.length))
+      .catch(() => {}); // only a hint
+  };
+
   const toTodo = (index: number) => {
     settled.current = true;
     const { title, day: on } = cards[index].values;
@@ -306,7 +325,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
       }
       if (chapter) {
         const { guessed: _, ...body } = chapter;
-        const { id } = await api<{ id: string }>("/chapters", "POST", body);
+        const { id } = await api<{ id: string }>("/chapters", "POST", { ...body, said: text.trim() });
         announceChange();
         discard();
         toast({
@@ -357,7 +376,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
     (edits
       ? !!chosen
       : chapter
-        ? !!chapter.title.trim()
+        ? !!chapter.title.trim() && chapter.end_day >= chapter.start_day
         : (!!finish || ((choices.length < 2 || refused) && cards.length + todos.length > 0)) &&
           cards.every((c) => c.values.title.trim()) &&
           todos.every((t) => t.title.trim()));
@@ -565,10 +584,32 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
               <input aria-label="Chapter name" value={chapter.title} onChange={(e) => setChapter({ ...chapter, title: e.target.value })} />
             </div>
             <div className="field">
-              <span>Dates</span>
-              <b>
-                {dateRange(chapter.start_day, chapter.end_day)} · {daysBetween(chapter.start_day, chapter.end_day) + 1} days
-              </b>
+              <span>Starts</span>
+              <input
+                aria-label="Chapter starts"
+                type="date"
+                required
+                value={chapter.start_day}
+                onChange={(e) =>
+                  // The end moves too, so fixing the year takes one change.
+                  e.target.value && setDates(e.target.value, addDays(e.target.value, daysBetween(chapter.start_day, chapter.end_day)))
+                }
+              />
+              {chapter.guessed.includes("year") && <span className="guess">year guessed</span>}
+            </div>
+            <div className="field">
+              <span>Ends</span>
+              <input
+                aria-label="Chapter ends"
+                type="date"
+                required
+                min={chapter.start_day}
+                value={chapter.end_day}
+                onChange={(e) => e.target.value && setDates(chapter.start_day, e.target.value)}
+              />
+              <small>
+                {chapter.end_day < chapter.start_day ? "before it starts" : `${daysBetween(chapter.start_day, chapter.end_day) + 1} days`}
+              </small>
             </div>
             <div className="field">
               <span>Type</span>

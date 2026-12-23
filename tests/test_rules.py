@@ -118,6 +118,35 @@ def test_dates_without_a_year_take_the_nearest_one():
     assert one("flight on 2 January", now=datetime(2026, 12, 30, 9, 0)).status == "planned"
 
 
+DECEMBER = datetime(2026, 12, 23, 13, 0)
+
+
+def test_past_tense_never_lands_in_the_future():
+    seen = one("went to the dentist 3 May", now=DECEMBER)
+    assert (seen.day, seen.status, "day" in seen.guessed) == (date(2026, 5, 3), "happened", True)
+    assert one("dentist 3 May", now=DECEMBER).day == date(2027, 5, 3)
+    assert one("went to the dentist 3 May 2025", now=DECEMBER).day == date(2025, 5, 3)
+    assert one("went hiking 29 Feb", now=DECEMBER).day == date(2024, 2, 29)
+    assert one("bought tickets for the play on 2 May", now=DECEMBER).day == date(2027, 5, 2)
+
+
+@pytest.mark.parametrize(
+    ("text", "start", "end"),
+    [
+        ("went to Norway 28 March to 6 April", date(2026, 3, 28), date(2026, 4, 6)),
+        ("I went to Norway, from 28 March to 6 April", date(2026, 3, 28), date(2026, 4, 6)),
+        ("we went on a trip to Norway from Mar 28 - Apr 6", date(2026, 3, 28), date(2026, 4, 6)),
+        ("Norway 28 March to 6 April", date(2027, 3, 28), date(2027, 4, 6)),
+        ("went to Norway 28 March to 6 April 2024", date(2024, 3, 28), date(2024, 4, 6)),
+        ("went to Norway 28 Dec to 3 Jan", date(2025, 12, 28), date(2026, 1, 3)),
+        ("went to Norway 20 to 28 Dec", date(2026, 12, 20), date(2026, 12, 28)),
+    ],
+)
+def test_a_trip_takes_its_year_from_the_tense(text, start, end):
+    chapter = parse(text, now=DECEMBER).chapter
+    assert (chapter.title, chapter.start_day, chapter.end_day, chapter.stops) == ("Norway", start, end, [])
+
+
 def test_a_range_of_days_is_a_chapter():
     chapter = parse("Japan 12–26 Oct with Robin, Tokyo then Kyoto").chapter
     assert (chapter.title, chapter.start_day, chapter.end_day) == (
