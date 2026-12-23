@@ -17,6 +17,8 @@ interface Toast {
 }
 /** Where quick add begins: on a day, with some words typed, or bringing something in progress to an end. */
 export interface Start {
+  /** Begin as a to-do instead of something that happened. */
+  todo?: boolean;
   template?:EntryValues;
   day?: string;
   text?: string;
@@ -73,7 +75,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [locked, setLocked] = useState(false);
   const actions = useMemo(
     () => ({
-      log: (start: Start = {}) => setAdding({ day: selectedDay(), ...start }),
+      log: (start: Start = {}) => setAdding({ day: selectedDay(), todo: location.pathname.startsWith("/todo"), ...start }),
       toast: say,
       status,
       kind: (key: string) => status?.categories.find((c) => c.key === key)?.name ?? key,
@@ -141,7 +143,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     const open = (event: KeyboardEvent) => {
       if (!locked && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setAdding((now) => now ?? { day: selectedDay() });
+        setAdding((now) => now ?? { day: selectedDay(), todo: location.pathname.startsWith("/todo") });
       }
     };
     window.addEventListener("keydown", open);

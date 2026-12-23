@@ -45,10 +45,11 @@ export default function Today() {
         <Spine view={view} />
         {empty && <div className="blank"><strong>{day > today ? "Nothing planned" : "Nothing logged"}</strong>{day > today ? "Plans for this day will show here." : "Add what you remember. Rough times are fine."}<br /><button className="btn" onClick={() => log({ day: day_ })}>{day > today ? "Plan something" : "Log something"}</button></div>}
         {skipped.length > 0 && <p className="dim skipped">Skipped: {skipped.map((e, i) => <span key={e.id}>{i > 0 && ", "}<Link href={`/entry/?id=${e.id}`}>{e.title}</Link></span>)}</p>}
+        {phone && <DayTasks view={view} />}
         {day <= today && <div className="note"><Note key={day} label="Day note" value={view.note} placeholder="A line about the day" save={(note) => api(`/journal/${day}`, "PATCH", { note })}><h2>Anything worth remembering?</h2></Note></div>}
       </div>
       <aside>
-        <DayTasks view={view} />
+        {!phone && <DayTasks view={view} />}
         {summary.logged_minutes > 0 && <section><h2>{hoursText(summary.logged_minutes)} accounted for</h2><Mix minutes={summary.category_minutes} whole={waking} /><small className="under">The bar is your {hoursText(waking).replace(" h", "")} waking hours.</small></section>}
         {summary.people.length > 0 && <section><h2>With</h2><People names={summary.people.map(([name]) => name)} /></section>}
         {view.on_this_day.length > 0 && <section><h2>On this day</h2><div className="mini">{view.on_this_day.map((e) => <Link key={e.id} href={`/entry/?id=${e.id}`}><span>{entryName(e)}</span><small>{e.day.slice(0, 4)}</small></Link>)}</div></section>}

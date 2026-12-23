@@ -18,8 +18,8 @@ import { Icon, type IconName } from "./Icon";
 import { reuse } from "./Favourites";
 import { FORGOTTEN } from "./Ongoing";
 import { useShell, draftKey, type Start } from "./Shell";
-import { DayChoice, ScheduleFields } from "./Tasks";
-import { Adder } from "./Views";
+import { asTodo, DayChoice, ScheduleFields } from "./Tasks";
+import { Adder, Choice } from "./Views";
 import type { Correction, Todo, Task } from "@/lib/types";
 
 interface Card {
@@ -32,6 +32,26 @@ interface Card {
   link?: string;
 }
 const templateCard=(values:EntryValues):Card=>({values,touched:[],guessed:[],inside:[],visits:0});
+/** An entry with nothing known but its name and day. */
+const plainCard = (title: string, day: string): Card => ({
+  ...templateCard({
+    title,
+    category: "other",
+    activity: null,
+    status: "happened",
+    day,
+    start_min: null,
+    end_min: null,
+    duration_min: null,
+    part_of_day: null,
+    distance_km: null,
+    place: null,
+    people: [],
+    foods: [],
+    note: "",
+  }),
+  guessed: ["category", "day"],
+});
 export interface Backup {
   key: string;
   start: Start;
@@ -46,7 +66,9 @@ export interface Backup {
   refused: boolean;
   throughout: string[];
   parsed: string;
+  mode: Mode | null;
 }
+type Mode = "log" | "todo";
 /** Stops share the trip's nights evenly, as the server's first guess does. */
 const splitStops = (stops: DraftChapter["stops"], start: string, end: string) => {
   const edge = (i: number) => addDays(start, Math.round((i * daysBetween(start, end)) / stops.length));
@@ -113,6 +135,8 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
   const [cards, setCards] = useState<Card[]>(backup?.cards ?? (start.template?[templateCard(start.template)]:[]));
   const [chapter, setChapter] = useState<DraftChapter | null>(backup?.chapter ?? null);
   const [todos, setTodos] = useState<Todo[]>(backup?.todos ?? []);
+  // Which of the two this is, once chosen. Until then the sentence decides.
+  const [mode, setMode] = useState<Mode | null>(backup?.mode ?? (start.todo ? "todo" : null));
   const [choices, setChoices] = useState<Entry[]>(backup?.choices ?? []);
   const [throughout, setThroughout] = useState<string[]>(backup?.throughout ?? []);
   const [edits, setEdits] = useState<Correction[] | null>(null);
@@ -153,6 +177,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
     refused,
     throughout,
     parsed,
+    mode,
   } satisfies Backup);
   const saving = useRef(Promise.resolve());
   useEffect(() => {
@@ -212,6 +237,32 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
     const stop = new AbortController();
     const ask = (engine: "rules" | "claude") =>
       api<Suggestion>("/drafts", "POST", { text: words, day: day ?? start.finish?.day, engine }, stop.signal);
+    if (mode === "todo") {
+      const timer = setTimeout(async () => {
+        try {
+          const { draft } = await api<Suggestion>("/drafts", "POST", { text: asTodo(words) }, stop.signal);
+          if (stop.signal.aborted) return;
+          const ahead = day && today && day > today ? day : null; // opened from a day still to come
+          setTodos((draft.tasks.length ? draft.tasks : [{ title: words.slice(0, 160), day: null }]).map((t) => ({ ...t, day: t.day ?? ahead })));
+          setCards([]);
+          setChapter(null);
+          setFound(null);
+          setChoices([]);
+          setParsed(words);
+        } catch (error) {
+          if (!stop.signal.aborted) setNotice((error as Error).message);
+        }
+      }, 180);
+      return () => {
+        stop.abort();
+        clearTimeout(timer);
+      };
+    }
+    // Chosen as something that happened, even when the words sound like a to-do.
+    const sorted = (reading: Suggestion): [Card[], Todo[]] => {
+      const { tasks } = reading.draft, cards = asCards(reading);
+      return mode === "log" && today ? [[...cards, ...tasks.map((t) => plainCard(t.title, day ?? today))], []] : [cards, tasks];
+    };
     let isChapter = false;
     // The rules answer at once. Claude follows when typing stops, and never overwrites a manual change.
     const first = setTimeout(async () => {
@@ -227,8 +278,8 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
         setFiled(found.already_logged);
         setFound(found.finishing);
         if (settled.current) return;
-        const cards = asCards(found);
-        setTodos(found.draft.tasks);
+        const [cards, tasks] = sorted(found);
+        setTodos(tasks);
         setCards((old) => combine(old, cards));
       } catch (error) {
         if (!stop.signal.aborted) setNotice((error as Error).message);
@@ -241,14 +292,14 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
             setThinking(true);
             try {
               const reading = await ask("claude"),
-                found = asCards(reading);
+                [found, tasks] = sorted(reading);
               if (settled.current || stop.signal.aborted || isChapter) return;
               setFound(reading.finishing);
               setChoices(reading.choices);
               setParsed(words);
-              if (found.length || reading.draft.tasks.length || reading.draft.finished) setTodos(reading.draft.tasks);
+              if (found.length || tasks.length || reading.draft.finished) setTodos(tasks);
               // A different split of the sentence would put manual changes on the wrong entry.
-              if (found.length || reading.draft.tasks.length || reading.draft.finished)
+              if (found.length || tasks.length || reading.draft.finished)
                 setCards((old) => (old.length !== found.length && old.some((c) => c.touched.length) ? old : combine(old, found)));
             } catch (error) {
               if (!stop.signal.aborted) setNotice(`${(error as Error).message} Showing the simple reading.`);
@@ -262,7 +313,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
       clearTimeout(first);
       clearTimeout(second);
     };
-  }, [text, day, status?.claude, start.finish?.day]);
+  }, [text, day, today, mode, status?.claude, start.finish?.day]);
 
   const edit = (index: number, next: Partial<EntryValues>) =>
     setCards((all) =>
@@ -299,23 +350,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
   const toEntry = (index: number) => {
     if (!today) return;
     settled.current = true;
-    const values: EntryValues = {
-      title: todos[index].title,
-      category: "other",
-      activity: null,
-      status: "happened",
-      day: day ?? today,
-      start_min: null,
-      end_min: null,
-      duration_min: null,
-      part_of_day: null,
-      distance_km: null,
-      place: null,
-      people: [],
-      foods: [],
-      note: "",
-    };
-    setCards([...cards, { values, guessed: ["category", "day"], touched: [], inside: [], visits: 0 }]);
+    setCards([...cards, plainCard(todos[index].title, day ?? today)]);
     setTodos(todos.filter((_, i) => i !== index));
   };
   const editTodo = (index: number, next: Partial<Todo>) => {
@@ -400,6 +435,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
           cards.every((c) => c.values.title.trim()) &&
           todos.every((t) => t.title.trim()));
   const count = cards.length + todos.length;
+  const kind = mode ?? (todos.length > 0 && !cards.length ? "todo" : "log"), blank = !text.trim();
   // With one entry its day also steers how the rest of the sentence is read.
   const pick = (next: string) => {
     setDay(next);
@@ -407,7 +443,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
   };
   return (
     <Dialog
-      title={finish ? `Finish: ${finish.title}` : "Log something"}
+      title={finish ? `Finish: ${finish.title}` : kind === "todo" ? "Add a to-do" : "Log something"}
       heading={!!finish}
       hint={notice ? "" : thinking ? "Checking with Claude…" : cards.some((c) => c.guessed.length) ? "Dashed means guessed. Tap to change it." : ""}
       close={() => {
@@ -419,15 +455,32 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
         </button>
       }
     >
+      {!finish && !edits && !chapter && (
+        <Choice
+          label="What to add"
+          className="which"
+          value={kind}
+          options={[
+            ["log", "Log"],
+            ["todo", "To-do"],
+          ]}
+          change={(next) => {
+            input.current?.focus();
+            if (next === kind) return;
+            restored.current = false;
+            setMode(next);
+          }}
+        />
+      )}
       <textarea
         ref={input}
         className="say"
-        aria-label={finish ? "What happened?" : "What did you do?"}
+        aria-label={finish ? "What happened?" : kind === "todo" ? "What do you need to do?" : "What did you do?"}
         rows={2}
         maxLength={600}
         value={text}
         placeholder={
-          finish ? "Dinner with Alex at Old Mill, then a movie. Or leave this empty." : "Dinner at Old Mill with Alex, 8 to 10:30"
+          finish ? "Dinner with Alex at Old Mill, then a movie. Or leave this empty." : kind === "todo" ? "Fix the gate on Sunday" : "Dinner at Old Mill with Alex, 8 to 10:30"
         }
         onChange={(e) => {
           restored.current = false;
@@ -531,7 +584,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
         </p>
       )}
 
-      {!finish && !text.trim() && today && !!pinned?.length && (
+      {!finish && blank && kind === "log" && today && !!pinned?.length && (
         <section>
           <h2>Favourites</h2>
           <div className="wrap">
@@ -554,7 +607,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
           </div>
         </section>
       )}
-      {!finish && !text.trim() && !!often?.length && (
+      {!finish && blank && kind === "log" && !!often?.length && (
         <section>
           <h2>You log these often</h2>
           <div className="wrap">
@@ -574,7 +627,7 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
           </div>
         </section>
       )}
-      {!finish && !text.trim() && !pinned?.length && !often?.length && (
+      {!finish && blank && kind === "log" && !pinned?.length && !often?.length && (
         <section>
           <h2>Try</h2>
           <div className="wrap">
@@ -763,9 +816,11 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
               </div>
               <div className="draft-foot">
                 <span className="links">
-                  <button type="button" className="lk" onClick={() => toEntry(i)}>
-                    I already did this
-                  </button>
+                  {mode !== "todo" && (
+                    <button type="button" className="lk" onClick={() => toEntry(i)}>
+                      I already did this
+                    </button>
+                  )}
                   {count > 1 && (
                     <button
                       type="button"

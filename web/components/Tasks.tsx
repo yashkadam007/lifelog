@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { announceChange, api, useApi } from "@/lib/api";
 import { useSwipe } from "@/lib/swipe";
 import { addDays, awayText, clock, comingWeekday, dayMonth, dayName, daysBetween, duration, fromInput, nextMonth, shortDay, toInput, weekdayName } from "@/lib/time";
-import type { DayView, Repeat, Task, TaskList, Todo } from "@/lib/types";
+import type { DayView, Repeat, Suggestion, Task, TaskList, Todo } from "@/lib/types";
 import { Icon } from "./Icon";
 import { useShell } from "./Shell";
 import { Adder, count, useAct } from "./Views";
@@ -237,15 +237,40 @@ export function TaskRow({ task, today, opened = false }: { task: Task; today: st
     {open && <TaskEdit task={task} today={today} patch={patch} finish={finish} close={() => setOpen(false)} />}</li>;
 }
 
-/** What is set for a day, with a way to pull something in from the list. */
+/** What quick add reads a sentence as when it is certainly a to-do, so "change bike oil on Sunday" gets its day. */
+export const asTodo = (text: string) => `to do: ${text.trim().replace(/^to-?\s?do\s*:?\s+/i, "")}`.slice(0, 600);
+
+/** Type a to-do and press Enter. It goes on `day` unless the words name another one. */
+export function AddTask({ day, placeholder }: { day?: string; placeholder: string }) {
+  const { toast } = useShell(), [text, setText] = useState(""), [busy, setBusy] = useState(false);
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    try {
+      const { draft } = await api<Suggestion>("/drafts", "POST", { text: asTodo(text) });
+      const tasks = (draft.tasks.length ? draft.tasks : [{ title: text.trim(), day: null }]).map((t) => ({ ...t, day: t.day ?? day ?? null }));
+      await api("/tasks", "POST", tasks);
+      setText("");
+      announceChange();
+      const other = tasks.find((t) => day && t.day !== day);
+      if (other) toast({ text: `${other.title} is on your list for ${shortDay(other.day!)}` });
+    } catch (x) { toast({ text: (x as Error).message }); }
+    setBusy(false);
+  };
+  return <form className="addbar" onSubmit={add}><input aria-label="New to-do" value={text} maxLength={160} enterKeyHint="done" placeholder={placeholder} onChange={(e) => setText(e.target.value)} /><button className="btn solid" disabled={!text.trim() || busy}>Add</button></form>;
+}
+
+/** What is set for a day, with ways to add something new or pull it in from the list. */
 export function DayTasks({ view }: { view: DayView }) {
-  const act = useAct(), today = view.day === view.today;
-  const { data } = useApi<TaskList>(view.day >= view.today ? "/tasks" : null);
+  const act = useAct(), today = view.day === view.today, ahead = view.day >= view.today;
+  const { data } = useApi<TaskList>(ahead ? "/tasks" : null);
   const visible = (t: Task) => !today || !data?.due.some((d) => d.id === t.id);
   const active = [...new Map([...view.tasks, ...(today ? view.overdue : [])].map((t) => [t.id, t])).values()].filter(visible);
   const waiting = data?.open.filter((t) => !t.day && !t.someday && !t.waiting_for.length && visible(t) && !active.some((a) => a.id === t.id)) ?? [];
   return <>{today && data && <Reminders data={data} />}
-    {(active.length > 0 || waiting.length > 0) && <section><h2>To do</h2>{active.length > 0 && <ul className="todo">{active.map((t) => <TickRow key={t.id} task={t} today={view.today} on={view.day} />)}</ul>}
+    {(active.length > 0 || ahead) && <section className="day-todo"><h2>To do</h2>{active.length > 0 && <ul className="todo">{active.map((t) => <TickRow key={t.id} task={t} today={view.today} on={view.day} />)}</ul>}
+      {ahead && <AddTask key={view.day} day={view.day} placeholder={today ? "Something to do today" : "Something to do"} />}
       {waiting.length > 0 && <select className="box" aria-label="Add from your list" value="" onChange={(e) => act(() => api(`/tasks/${e.target.value}`, "PATCH", { day: view.day }))}><option value="">Add from your list ({waiting.length})</option>{waiting.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select>}
       <Link className="lk" href="/todo/">All to-dos</Link></section>}</>;
 }
