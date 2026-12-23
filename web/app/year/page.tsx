@@ -5,21 +5,29 @@ import { useShell } from "@/components/Shell";
 import { Problem, Shares, Stat } from "@/components/Views";
 import { announceChange, api, useApi } from "@/lib/api";
 import { lanes } from "@/lib/lanes";
-import { dateRange, dayMonthYear, daysBetween, hoursText, km, periodName } from "@/lib/time";
+import { addDays, dateRange, dayMonthYear, hoursText, km, periodName } from "@/lib/time";
 import type { Chapter, Overlap, YearView } from "@/lib/types";
 
-const LABEL_DAYS = 48; // a short trip still needs room for its name
+/** How far through the year a day begins, from 0 to 1, along twelve equal months like the ones drawn above. */
+function along(day: string, year: number) {
+  if (day < `${year}-01-01`) return 0;
+  if (day > `${year}-12-31`) return 1;
+  const [, month, date] = day.split("-").map(Number);
+  return (month - 1 + (date - 1) / new Date(Date.UTC(year, month, 0)).getUTCDate()) / 12;
+}
+/** Roughly the share of the narrowest strip, 680px, that a name takes. */
+const room = (title: string) => (title.length * 7.5 + 18) / 680;
 
 function Chapters({ title, chapters, year }: { title: string; chapters: Chapter[]; year: number }) {
   if (!chapters.length) return null;
-  const first = `${year}-01-01`;
   const placed = lanes(chapters.map((c) => {
-    const from = Math.max(0, daysBetween(first, c.start_day)), to = c.end_day ? Math.min(365, daysBetween(first, c.end_day) + 1) : 365;
-    const width = Math.max(to - from, LABEL_DAYS), left = Math.min(from, 366 - width);
-    return { c, left, width };
-  }), (x) => x.left, (x) => x.left + x.width);
+    const from = along(c.start_day, year), to = c.end_day ? along(addDays(c.end_day, 1), year) : 1, label = room(c.title);
+    // The bar is always as long as the chapter. A name that doesn't fit goes beside it.
+    const side = to - from >= label ? "within" : to + label <= 1 || from < label ? "after" : "before";
+    return { c, from, to, side, first: side === "before" ? from - label : from, last: side === "after" ? to + label : to };
+  }), (x) => x.first, (x) => x.last);
   return <><small>{title}</small><div className="year-lanes" style={{ height: Math.max(...placed.map((p) => p.lane + 1)) * 26 }}>
-    {placed.map(({ item: { c, left, width }, lane }) => <Link key={c.id} href={`/chapter/?id=${c.id}`} title={`${c.title}, ${dateRange(c.start_day, c.end_day)}`} className={`span t-${c.type}`} style={{ top: lane * 26, left: `${(left / 366) * 100}%`, width: `calc(${(width / 366) * 100}% - 3px)` }}>{c.title}</Link>)}</div></>;
+    {placed.map(({ item: { c, from, to, side }, lane }) => <Link key={c.id} href={`/chapter/?id=${c.id}`} title={`${c.title}, ${dateRange(c.start_day, c.end_day)}`} className={`span t-${c.type} ${side}`} style={{ top: lane * 26, left: `${from * 100}%`, width: `${(to - from) * 100}%` }}><b>{c.title}</b></Link>)}</div></>;
 }
 
 /** On a phone the strip is wider than the screen, so open it at the latest months. */
