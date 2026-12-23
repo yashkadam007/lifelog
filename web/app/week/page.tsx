@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Problem, Stat, Stepper, ViewTabs } from "@/components/Views";
+import {WeekReview} from "@/components/WeekReview";
 import { useApi } from "@/lib/api";
 import { lanes } from "@/lib/lanes";
 import { addDays, clockRange, dateRange, daysBetween, entryName, hourLabel, hoursText, isDay, km, mondayOf, weekdayDay } from "@/lib/time";
@@ -35,6 +36,7 @@ export default function Week() {
     <Problem text={error} />
     <header className="head"><div><span>{start === mondayOf(view.today) ? "This week" : "Week of"}</span><h1>{dateRange(start, addDays(start, 6))}</h1></div>
       <div className="head-tools"><ViewTabs here="week" day={day} /><Stepper unit="week" day={day} /></div></header>
+    <WeekReview view={view}/>
     <section className="panel week" aria-label="Week"><div className="week-inner">
       <div className="week-days">{days.map((d) => <Link key={d} href={`/?day=${d}`} aria-current={d === view.today ? "date" : undefined}>{weekdayDay(d)}</Link>)}</div>
       <div className="week-strip" style={{ height: Math.max(0, ...strip.map((s) => s.lane + 1)) * 24 }}>

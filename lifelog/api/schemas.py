@@ -22,6 +22,7 @@ class PlaceOut(View):
 
 
 class EntryOut(View):
+    reuse: list[str] | None
     updated_at: datetime
     starred: bool
     id: str
@@ -47,6 +48,13 @@ class EntryOut(View):
 
 
 class TaskOut(View):
+    category: str | None
+    estimate_min: int | None
+    planned_min: int | None
+    someday: bool
+    subtasks: list[dict]
+    needs: list[str]
+    waiting_for: list[str]
     deadline: date | None
     reminder_day: date | None
     reminder_min: int | None
@@ -93,6 +101,14 @@ class SummaryOut(View):
 class GapOut(View):
     start: int
     end: int
+
+
+class OptionsOut(View):
+    day: date
+    windows: list[GapOut]
+    candidates: list[TaskOut]
+    reserved: list[TaskOut]
+    untimed: list[str]
 
 
 class DayOut(View):
@@ -157,6 +173,7 @@ class ChapterDetailOut(ChapterCardOut):
 
 
 class QueryOut(View):
+    completions: bool
     strict: list[str]
     words: list[str]
     category: str | None
@@ -173,6 +190,9 @@ class QueryOut(View):
 
 
 class ResultsOut(View):
+    intent: str | None
+    count: int
+    days: int
     query: QueryOut
     entries: list[EntryOut]
     summary: SummaryOut

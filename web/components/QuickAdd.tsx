@@ -14,6 +14,7 @@ import {
 } from "@/lib/types";
 import { Dialog } from "./Dialog";
 import { EntryFields } from "./EntryFields";
+import { reuse } from "./Favourites";
 import { FORGOTTEN } from "./Ongoing";
 import { useShell, draftKey, type Start } from "./Shell";
 import { DayChoice, ScheduleFields } from "./Tasks";
@@ -28,6 +29,7 @@ interface Card {
   matches?: Task[];
   link?: string;
 }
+const templateCard=(values:EntryValues):Card=>({values,touched:[],guessed:[],inside:[],visits:0});
 export interface Backup {
   key: string;
   start: Start;
@@ -82,18 +84,19 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
   const { data: status } = useApi<AppStatus>("/status");
   const { data: often } = useApi<Entry[]>("/shortcuts");
   const [key] = useState(() => backup?.key ?? randomKey());
-  const [text, setText] = useState(backup?.text ?? start.text ?? "");
+  const { data: pinned } = useApi<Entry[]>("/favourites");
+  const [text, setText] = useState(backup?.text ?? start.template?.title ?? start.text ?? "");
   const [day, setDay] = useState(backup?.day ?? start.day);
-  const [cards, setCards] = useState<Card[]>(backup?.cards ?? []);
+  const [cards, setCards] = useState<Card[]>(backup?.cards ?? (start.template?[templateCard(start.template)]:[]));
   const [chapter, setChapter] = useState<DraftChapter | null>(backup?.chapter ?? null);
   const [todos, setTodos] = useState<Todo[]>(backup?.todos ?? []);
   const [choices, setChoices] = useState<Entry[]>(backup?.choices ?? []);
   const [throughout, setThroughout] = useState<string[]>(backup?.throughout ?? []);
   const [edits, setEdits] = useState<Correction[] | null>(null);
   const [chosen, setChosen] = useState<Correction>();
-  const [parsed, setParsed] = useState(backup?.parsed ?? "");
+  const [parsed, setParsed] = useState(backup?.parsed ?? start.template?.title.trim() ?? "");
   const restored = useRef(
-    !!backup && backup.text.trim() === backup.parsed && !!(backup.cards.length || backup.todos.length || backup.found || backup.chapter),
+    !backup?!!start.template:backup.text.trim() === backup.parsed && !!(backup.cards.length || backup.todos.length || backup.found || backup.chapter),
   );
   // What this brings to an end: chosen by its button, or found by "I'm back" and possibly turned down.
   const [found, setFound] = useState<Entry | null>(backup?.found ?? null);
@@ -506,9 +509,15 @@ export function QuickAdd({ start, backup, close }: { start: Start; backup?: Back
         </p>
       )}
 
+      {!finish&&!text.trim()&&today&&!!pinned?.length&&<section>
+        <h2 className="eyebrow">Favourites</h2>
+        <div className="often">{pinned.map(e=><button type="button" key={e.id} onClick={()=>{
+          restored.current=true;setText(e.title);setParsed(e.title.trim());setCards([templateCard(reuse(e,day??today,today))]);
+        }}><strong>{e.title}</strong><small>{e.reuse?.join(" · ")||"Title and category"}</small></button>)}</div>
+      </section>}
       {!finish && !text.trim() && !!often?.length && (
         <section>
-          <h2 className="eyebrow">One tap: things you log often</h2>
+          <h2 className="eyebrow">Things you log often</h2>
           <div className="often">
             {often.map((e) => (
               <button

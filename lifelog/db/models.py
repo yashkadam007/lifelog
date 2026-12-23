@@ -125,6 +125,7 @@ class Entry(Base):
     deleted_at: Mapped[datetime | None]
     deleted_by: Mapped[str | None]  # "me" or "source"
     starred: Mapped[bool] = mapped_column(default=False)
+    reuse: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
 
     place: Mapped[Place | None] = relationship(lazy="joined")
     people: Mapped[list[Person]] = relationship(secondary=entry_people, lazy="selectin", order_by=Person.name)
@@ -178,6 +179,14 @@ class ChapterChoice(Base):
     included: Mapped[bool]
 
 
+task_dependencies = Table(
+    "task_dependencies",
+    Base.metadata,
+    Column("task_id", ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True),
+    Column("needs_id", ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
 class Task(Base):
     """Something to do, with or without a day. Doing it adds an entry to the log."""
 
@@ -187,6 +196,17 @@ class Task(Base):
     title: Mapped[str]
     note: Mapped[str] = mapped_column(Text, default="")
     day: Mapped[date | None]
+    category: Mapped[str | None]
+    estimate_min: Mapped[int | None]
+    planned_min: Mapped[int | None]
+    someday: Mapped[bool] = mapped_column(default=False, server_default="0")
+    subtasks: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    prerequisites: Mapped[list["Task"]] = relationship(
+        secondary=task_dependencies,
+        primaryjoin=id == task_dependencies.c.task_id,
+        secondaryjoin=id == task_dependencies.c.needs_id,
+        order_by="Task.title",
+    )
     done_day: Mapped[date | None]
     deadline: Mapped[date | None]
     reminder_day: Mapped[date | None]
@@ -196,6 +216,14 @@ class Task(Base):
     owns_entry: Mapped[bool] = mapped_column(default=True)
     entry_id: Mapped[str | None] = mapped_column(ForeignKey("entries.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+    @property
+    def needs(self) -> list[str]:
+        return [t.id for t in self.prerequisites]
+
+    @property
+    def waiting_for(self) -> list[str]:
+        return [t.title for t in self.prerequisites if not t.done_day]
 
 
 class Journal(Base):

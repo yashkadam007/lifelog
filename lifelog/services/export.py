@@ -45,6 +45,7 @@ def _row(entry: Entry, chapters: list[str], categories: dict[str, str]) -> dict[
         "source": entry.source,
         "source_id": entry.source_id,
         "starred": entry.starred,
+        "reuse": entry.reuse,
     }
 
 
@@ -69,7 +70,9 @@ def as_json(db: Session) -> dict[str, Any]:
             for c in chapters
         ],
         "to_do": [
-            {"title": t.title, "note": t.note, "day": t.day and t.day.isoformat(),
+            {"id":t.id,"category":t.category,"someday":t.someday,"subtasks":t.subtasks,"needs":t.needs,
+             "estimate_min":t.estimate_min,"planned_min":t.planned_min,
+             "title": t.title, "note": t.note, "day": t.day and t.day.isoformat(),
              "done": t.done_day and t.done_day.isoformat(),"deadline":t.deadline and t.deadline.isoformat(),
              "reminder_day":t.reminder_day and t.reminder_day.isoformat(),"reminder_min":t.reminder_min,"repeat":t.repeat,"entry_id":t.entry_id}
             for t in [*task_crud.open_tasks(db), *task_crud.done(db, limit=None)]

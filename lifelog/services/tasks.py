@@ -5,7 +5,7 @@ from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from lifelog.config import get_settings
@@ -18,7 +18,18 @@ from lifelog.parsing.rules import guess_category
 from lifelog.services import entries
 
 
+class Subtask(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    title: str = Field(min_length=1, max_length=160)
+    done: bool = False
+
+
 class Schedule(BaseModel):
+    category: str | None = None
+    estimate_min: int | None = Field(default=None, ge=1, le=1440)
+    someday: bool = False
+    subtasks: list[Subtask] = Field(default_factory=list, max_length=50)
+    needs: list[str] = Field(default_factory=list, max_length=50)
     deadline: date | None = None
     reminder_day: date | None = None
     reminder_min: int | None = Field(default=None, ge=0, lt=1440)
@@ -71,13 +82,15 @@ def due(db: Session, day: date) -> list[Task]:
 
 def create(db: Session, item: NewTask) -> Task:
     task = Task(title=_title(item.title), day=item.day, note=item.note.strip())
-    _schedule(task, item)
+    _schedule(db, task, item)
     db.add(task)
     db.flush()
     return task
 
 
 def change(db: Session, task_id: str, changes: TaskChange) -> Task:
+    if "needs" in changes.model_fields_set:
+        task_crud.reserve_write(db)
     task = task_crud.get(db, task_id)
     if task.done_day:
         raise Invalid("Reopen this to-do before changing it.")
@@ -86,14 +99,46 @@ def change(db: Session, task_id: str, changes: TaskChange) -> Task:
     if "day" in changes.model_fields_set:
         if task.repeat and changes.day != task.day:
             task.repeat = {**task.repeat, "anchor": None}
+        if task.day != changes.day:
+            task.planned_min = None
+        if changes.day:
+            task.someday = False
         task.day = changes.day
     if "note" in changes.model_fields_set:
         task.note = (changes.note or "").strip()
-    _schedule(task, changes)
+    _schedule(db, task, changes)
+    db.flush()
     return task
 
 
-def _schedule(task: Task, update: Schedule) -> None:
+def _schedule(db: Session, task: Task, update: Schedule) -> None:
+    sent = update.model_fields_set
+    if "category" in sent:
+        if update.category:
+            category_crud.get(db, update.category)
+        task.category = update.category or None
+    if "estimate_min" in sent:
+        if task.estimate_min != update.estimate_min:
+            task.planned_min = None
+        task.estimate_min = update.estimate_min
+    if "subtasks" in sent:
+        task.subtasks = [s.model_dump() for s in update.subtasks]
+    if "needs" in sent:
+        required = [task_crud.get(db, key) for key in dict.fromkeys(update.needs)]
+        pending = required.copy()
+        visited = set()
+        while pending:
+            prior = pending.pop()
+            if prior is task:
+                raise Invalid("A to-do cannot depend on itself, even indirectly.")
+            if prior.id not in visited:
+                visited.add(prior.id)
+                pending.extend(prior.prerequisites)
+        task.prerequisites = required
+        if task.waiting_for:
+            task.planned_min = None
+    if "someday" in sent:
+        task.someday = update.someday
     for key in ("deadline", "reminder_day", "reminder_min"):
         if key in update.model_fields_set:
             setattr(task, key, getattr(update, key))
@@ -103,6 +148,8 @@ def _schedule(task: Task, update: Schedule) -> None:
         raise Invalid("A reminder needs both a date and a time.")
     if task.repeat and task.repeat["basis"] == "scheduled" and not task.day:
         raise Invalid("Choose the first day for this schedule.")
+    if task.someday and (task.day or task.repeat or task.deadline or task.reminder_day):
+        raise Invalid("Clear the day, deadline, reminder and repeat before moving to Someday.")
 
 
 def _next(base: date, rule: Repeat) -> date:
@@ -125,6 +172,9 @@ def _repeat(db: Session, task: Task) -> None:
             on = _next(on, rule)
         shift = on - (task.day or task.done_day)
         following = Task(
+            category=task.category,
+            estimate_min=task.estimate_min,
+            subtasks=[{**s, "done": False} for s in task.subtasks],
             title=task.title,
             note=task.note,
             day=on,
@@ -176,7 +226,13 @@ def words(title: str) -> set[str]:
 def matches(title: str, active: list[Task]) -> list[Task]:
     text = words(title)
     return [
-        t for t in active if (keys := words(t.title)) and (keys == text or len(keys) >= 2 and keys <= text)
+        t
+        for t in active
+        if not t.someday
+        and (keys := words(t.title))
+        and (keys == text or len(keys) >= 2 and keys <= text)
+        and not t.waiting_for
+        and all(s["done"] for s in t.subtasks)
     ]
 
 
@@ -184,6 +240,12 @@ def link(db: Session, task_id: str, entry: Entry, *, owns: bool = False) -> Task
     task = task_crud.get(db, task_id)
     if task.done_day or entry.status != "happened" or task_crud.for_entry(db, entry.id):
         raise Invalid("This to-do or entry has already changed. Check your log.")
+    if task.someday:
+        raise Invalid("Move this idea out of Someday first.")
+    if any(not s["done"] for s in task.subtasks):
+        raise Invalid("Finish the subtasks first.")
+    if any(not t.done_day or t.done_day > entry.day for t in task.prerequisites):
+        raise Invalid("Complete the prerequisites on or before this date first.")
     task.done_day, task.entry_id, task.owns_entry = entry.day, entry.id, owns
     _repeat(db, task)
     db.flush()
@@ -196,7 +258,7 @@ def finish(db: Session, task_id: str, day: date | None) -> Task:
     if task.done_day:
         return task
     on = day or get_settings().now().date()
-    category = guess_category(task.title, category_crud.words(db))
+    category = task.category or guess_category(task.title, category_crud.words(db))
     item = entries.NewEntry(title=task.title, day=on, category=category, note=task.note)
     return link(db, task.id, entries.create(db, [item])[0], owns=True)
 
@@ -204,10 +266,16 @@ def finish(db: Session, task_id: str, day: date | None) -> Task:
 def reopen(db: Session, task_id: str) -> Task:
     """Untick it and take back the entry it added."""
     task = task_crud.get(db, task_id)
+    dependents = task_crud.dependents(db, task)
+    if any(t.done_day for t in dependents):
+        raise Invalid("Reopen the dependent to-do first.")
+    for dependent in dependents:
+        dependent.planned_min = None
     if following := task_crud.following(db, task):
         if following.done_day:
             raise Invalid("Reopen the later completion first.")
-        db.delete(following)
+        remove(db, following.id)
+    task.planned_min = None
     entry = db.get(Entry, task.entry_id) if task.entry_id else None
     if task.owns_entry and entry and entry.deleted_at is None:
         entries.remove(db, entry.id)
@@ -217,7 +285,10 @@ def reopen(db: Session, task_id: str) -> Task:
 
 
 def remove(db: Session, task_id: str) -> None:
-    db.delete(task_crud.get(db, task_id))
+    task = task_crud.get(db, task_id)
+    if task_crud.dependents(db, task):
+        raise Invalid("Remove this prerequisite from its dependent to-dos first.")
+    db.delete(task)
 
 
 def _title(text: str) -> str:

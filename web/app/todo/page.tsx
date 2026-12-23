@@ -3,18 +3,25 @@ import { useState } from "react";
 import { useShell } from "@/components/Shell";
 import { TaskRow, Reminders } from "@/components/Tasks";
 import { Problem } from "@/components/Views";
+import { Planner } from "@/components/Planner";
+import { useSearchParams } from "next/navigation";
+import { isDay } from "@/lib/time";
 import { announceChange, api, useApi } from "@/lib/api";
 import type { Suggestion, Task, TaskList } from "@/lib/types";
 
 export default function Todo() {
-  const { toast } = useShell();
+  const { toast, status } = useShell();
+  const requested = useSearchParams().get("plan");
+  const [planning, setPlanning] = useState(requested !== null);
+  const [category, setCategory] = useState("");
   const [text, setText] = useState("");
   const [history, setHistory] = useState("");
   const [busy, setBusy] = useState(false);
   const { data, error } = useApi<TaskList>("/tasks");
   if (!data) return <Problem text={error} />;
   const { today } = data;
-  const open = data.open.filter((t) => !data.due.some((d) => d.id === t.id));
+  const included = (t: Task) => !category || (t.category ?? "none") === category;
+  const open = data.open.filter((t) => included(t) && !data.due.some((d) => d.id === t.id));
   const terms =
     history
       .toLowerCase()
@@ -25,7 +32,8 @@ export default function Todo() {
   const groups: [string, Task[]][] = [
     ["Today", open.filter((t) => t.day && t.day <= today)],
     ["Coming up", open.filter((t) => t.day && t.day > today)],
-    ["No day yet", open.filter((t) => !t.day)],
+    ["No day yet", open.filter((t) => !t.day && !t.someday)],
+    ["Someday", open.filter((t) => t.someday)],
   ];
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,6 +71,22 @@ export default function Todo() {
           Add
         </button>
       </form>
+      <details className="panel review" open={planning} onToggle={(e) => setPlanning(e.currentTarget.open)}>
+        <summary>Plan my weekend</summary>
+        {planning && <Planner today={today} initial={isDay(requested) && requested >= today ? requested : undefined} />}
+      </details>
+      <label className="row">
+        Filter open tasks
+        <select value={category} onChange={(e) => setCategory(e.target.value)}>
+          <option value="">All categories</option>
+          <option value="none">Uncategorised</option>
+          {status?.categories.map((c) => (
+            <option key={c.key} value={c.key}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </label>
       {!data.open.length && (
         <section className="panel empty">
           <strong>Nothing to do</strong>
@@ -84,7 +108,7 @@ export default function Todo() {
             </section>
           ),
       )}
-      <Reminders data={data} />
+      <Reminders data={{ ...data, due: data.due.filter(included) }} />
       {data.done.length > 0 && (
         <section>
           <h2 className="eyebrow">Completion history · {done.length}</h2>

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
@@ -69,6 +70,9 @@ class EntryChange(BaseModel):
     note: str | None = Field(default=None, max_length=5000)
     fields: dict[str, str] | None = Field(default=None, max_length=30)
     starred: bool | None = None
+    reuse: list[Literal["place", "people", "foods", "note", "duration", "distance", "time"]] | None = Field(
+        default=None, max_length=7
+    )
     expected: datetime | None = None
 
 
@@ -168,10 +172,16 @@ def change(db: Session, entry_id: str, changes: EntryChange) -> Entry:
         entry.fields = sent["fields"] or {}
     if changes.starred is not None:
         entry.starred = changes.starred
+    if "reuse" in sent:
+        entry.reuse = changes.reuse
     if "day" in sent or "status" in sent:
         if task := task_crud.for_entry(db, entry.id):
             if entry.status != Status.HAPPENED or (task.repeat and entry.day != task.done_day):
                 raise Invalid("Reopen the linked to-do first.")
+            if any(not t.done_day or t.done_day > entry.day for t in task.prerequisites) or any(
+                t.done_day and t.done_day < entry.day for t in task_crud.dependents(db, task)
+            ):
+                raise Invalid("The date conflicts with a linked to-do.")
             task.done_day = entry.day
     _attach(db, entry, **{k: sent[k] for k in ("place", "people", "foods") if k in sent})
     entry.updated_at = utcnow()

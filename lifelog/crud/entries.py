@@ -66,6 +66,14 @@ def from_source(db: Session, source: str) -> dict[str, Entry]:
     return {e.source_id: e for e in db.scalars(select(Entry).where(Entry.source == source)) if e.source_id}
 
 
+def favourites(db: Session) -> list[Entry]:
+    return list(
+        db.scalars(
+            select(Entry).where(Entry.reuse.is_not(None), Entry.deleted_at.is_(None)).order_by(Entry.title)
+        )
+    )
+
+
 def frequent(db: Session, *, since: date, limit: int = 4) -> list[Entry]:
     """The latest entry for each title logged at least twice by hand since the given day."""
     counts = (

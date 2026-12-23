@@ -3,7 +3,7 @@
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from lifelog.db.models import CategoryRow, Chapter, Entry
+from lifelog.db.models import CategoryRow, Chapter, Entry, Task
 from lifelog.errors import NotFound
 from lifelog.vocabulary import CategoryWords
 
@@ -32,5 +32,6 @@ def next_position(db: Session) -> int:
 
 
 def move_everything(db: Session, *, old: str, new: str) -> None:
+    db.execute(update(Task).where(Task.category == old).values(category=new))
     db.execute(update(Entry).where(Entry.category == old).values(category=new))
     db.execute(update(Chapter).where(Chapter.rule_category == old).values(rule_category=new))

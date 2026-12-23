@@ -25,6 +25,10 @@ export function Timeline({ view }: { view: DayView }) {
   const blocks = [
     ...view.carried.map((e) => block(e, 1440)),
     ...view.entries.filter((e) => e.start_min !== null && e.status !== "skipped").map((e) => block(e, 0)),
+    ...view.tasks.filter(t=>t.day===view.day&&t.planned_min!==null).map(task=>{
+      const start=task.planned_min!,end=start+task.estimate_min!;
+      return {task,start,end,shown:Math.max(end,start+LEAST/HOUR*60)};
+    }),
   ];
   const untimed = view.entries.filter((e) => e.start_min === null && e.status !== "skipped");
   const skipped = view.entries.filter((e) => e.status === "skipped");
@@ -51,8 +55,14 @@ export function Timeline({ view }: { view: DayView }) {
         <div className="track">
           {view.gaps.map((g) => top(g.end) - top(g.start) >= 26 && g.start >= from * 60 && <button key={g.start} className="gap" style={{ top: top(g.start) + 2, height: top(g.end) - top(g.start) - 4 }}
             onClick={() => log({ day: view.day, text: ` ${clock(g.start).toLowerCase()} to ${clock(g.end).toLowerCase()}` })}>{clockRange(g.start, g.end)} is empty · fill it</button>)}
-          {lanes(blocks, (b) => b.start, (b) => b.shown).map(({ item: { entry, start, end, shown }, lane, of }) => {
+          {lanes(blocks, (b) => b.start, (b) => b.shown).map(({ item, lane, of }) => {
+            const {start,end,shown}=item;
             const height = top(shown) - top(start);
+            if ("task" in item) return <Link href="/todo/" key={item.task.id} className={`block planned c-${item.task.category??"other"}`}
+              style={{top:top(start),height:height-2,left:`${lane/of*100}%`,width:`calc(${100/of}% - 2px)`}}>
+              <strong>To do · {item.task.title} · {clockRange(start,end)}</strong>
+            </Link>;
+            const {entry}=item;
             const planned = entry.status === "planned";
             const due = planned && (view.day < view.today || (isToday && start <= view.now_min));
             return <div key={entry.id} className={`block c-${entry.category} ${entry.status}`} style={{ top: top(start), height: height - 2, left: `${(lane / of) * 100}%`, width: `calc(${100 / of}% - ${lane < of - 1 ? 5 : 0}px)` }}>

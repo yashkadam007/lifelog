@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Dialog } from "@/components/Dialog";
 import { EntryFields } from "@/components/EntryFields";
+import { Pin } from "@/components/Favourites";
 import { finishLabel } from "@/components/Ongoing";
 import { useShell } from "@/components/Shell";
 import { PersonChip, Problem } from "@/components/Views";
@@ -75,6 +76,7 @@ export default function EntryPage() {
         {entry.status === "ongoing" && <button className="primary" onClick={() => log({ finish: entry })}>{finishLabel(entry)}</button>}
         <button className="button" onClick={() => setEditing(true)}>Edit</button><button className="button" onClick={again}>Log again</button><button className="button danger" onClick={remove}>Delete</button>
       </div></header>
+    <Pin key={entry.id} entry={entry}/>
     <div className="columns">
       <div className="stack">
         {entry.place && <section className="panel split"><div><Link href={`/place/?id=${entry.place.id}`}><strong>{entry.place.name}</strong></Link><small>{entry.place.path.slice(1).join(", ")}</small></div>{data.visit_count > 0 && <span className="hint">{data.visit_count} {data.visit_count === 1 ? "visit" : "visits"}{data.first_visit && data.visit_count > 1 ? ` since ${data.first_visit.slice(0, 4)}` : ""}</span>}</section>}

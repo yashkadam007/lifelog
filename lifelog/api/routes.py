@@ -20,6 +20,7 @@ from lifelog.api.schemas import (
     EntryDetailOut,
     EntryOut,
     MergeIn,
+    OptionsOut,
     PairOut,
     PersonCardOut,
     PersonDetailOut,
@@ -53,6 +54,7 @@ from lifelog.services import (
     passcode,
     people,
     places,
+    planning,
     preferences,
     review,
     search,
@@ -168,6 +170,11 @@ def undo_decision(db: Db, item: review.Decision) -> None:
     review.undo_decision(db, item)
 
 
+@router.get("/favourites")
+def favourites(db: Db) -> list[EntryOut]:
+    return [EntryOut.model_validate(e) for e in entry_crud.favourites(db)]
+
+
 @router.get("/shortcuts")
 def shortcuts(db: Db) -> list[EntryOut]:
     since = get_settings().now().date() - timedelta(days=90)
@@ -211,6 +218,16 @@ def finish_entry(db: Db, entry_id: str, item: entries.Finish) -> list[EntryOut]:
     return [EntryOut.model_validate(e) for e in entries.finish(db, entry_id, item)]
 
 
+@router.get("/planner")
+def plan_day(db: Db, day: date) -> OptionsOut:
+    return OptionsOut.model_validate(planning.options(db, day))
+
+
+@router.post("/planner", status_code=204)
+def assign_tasks(db: Db, plan: planning.Booking, undo: bool = False) -> None:
+    planning.book(db, plan, undo=undo)
+
+
 @router.get("/tasks")
 def list_tasks(db: Db) -> TaskListOut:
     return TaskListOut.model_validate(tasks.everything(db))
@@ -245,9 +262,12 @@ def delete_task(db: Db, task_id: str) -> None:
 
 @router.get("/search")
 def get_search(
-    db: Db, q: Annotated[str, Query(min_length=1, max_length=300)], without: str = ""
+    db: Db,
+    q: Annotated[str, Query(min_length=1, max_length=300)],
+    without: str = "",
+    previous: Annotated[str, Query(max_length=300)] = "",
 ) -> ResultsOut:
-    return ResultsOut.model_validate(search.search(db, q, set(without.split(","))))
+    return ResultsOut.model_validate(search.search(db, q, set(without.split(",")), previous))
 
 
 @router.get("/year")

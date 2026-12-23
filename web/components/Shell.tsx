@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { announceChange, api, lockedEvent, useApi } from "@/lib/api";
 import { selectedDay } from "@/lib/time";
-import type { AppStatus, Entry } from "@/lib/types";
+import type { AppStatus, Entry,EntryValues } from "@/lib/types";
 import { Icon, type IconName } from "./Icon";
 import { Lock } from "./Lock";
 import { QuickAdd, type Backup } from "./QuickAdd";
@@ -15,6 +15,7 @@ interface Toast {
 }
 /** Where quick add begins: on a day, with some words typed, or bringing something in progress to an end. */
 export interface Start {
+  template?:EntryValues;
   day?: string;
   text?: string;
   finish?: Entry;

@@ -5,6 +5,8 @@ import { announceChange, api, useApi } from "@/lib/api";
 import { addDays, comingWeekday, dayMonth, dayName, shortDay, toInput, fromInput, clock, nextMonth, daysBetween } from "@/lib/time";
 import type { DayView, Task, TaskList, Todo, Repeat } from "@/lib/types";
 import { useShell } from "./Shell";
+import { useSwipe } from "@/lib/swipe";
+import { duration } from "@/lib/time";
 
 /** Today, tomorrow, the weekend, any date, or no day at all. */
 export function DayChoice({ value, today, change }: { value: string | null; today: string; change: (day: string | null) => void }) {
@@ -170,14 +172,137 @@ export function Reminders({ data }: { data: TaskList }) {
   );
 }
 
+function TaskDetails({ task, save }: { task: Task; save: (changes: Partial<Task>) => Promise<boolean> }) {
+  const { status } = useShell();
+  const { data } = useApi<TaskList>("/tasks");
+  const [estimate, setEstimate] = useState(task.estimate_min?.toString() ?? "");
+  const [category, setCategory] = useState(task.category ?? "");
+  const [needs, setNeeds] = useState(task.needs);
+  const [steps, setSteps] = useState(task.subtasks);
+  const [title, setTitle] = useState("");
+  const selected = [...(data?.open ?? []), ...(data?.done ?? [])].filter((t) => needs.includes(t.id));
+  const extra = title.trim() ? { title: title.trim(), done: false } : null;
+  return (
+    <div className="stack task-details">
+      <label>
+        Estimate in minutes <input type="number" min={1} max={1440} value={estimate} onChange={(e) => setEstimate(e.target.value)} />
+      </label>
+      <label>
+        Task category{" "}
+        <select value={category} onChange={(e) => setCategory(e.target.value)}>
+          <option value="">Uncategorised</option>
+          {status?.categories.map((c) => (
+            <option key={c.key} value={c.key}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {task.planned_min !== null && <small>Changing the estimate or day releases this time slot.</small>}
+      <div>
+        <b>Subtasks</b>
+        {steps.map((s, i) => (
+          <div className="row" key={i}>
+            <label>
+              <input
+                type="checkbox"
+                checked={s.done}
+                onChange={() => setSteps(steps.map((v, j) => (i === j ? { ...v, done: !v.done } : v)))}
+              />{" "}
+              {s.title}
+            </label>
+            <button className="link" aria-label={`Remove ${s.title}`} onClick={() => setSteps(steps.filter((_, j) => i !== j))}>
+              Remove
+            </button>
+          </div>
+        ))}
+        <div className="row">
+          <input
+            placeholder="New subtask"
+            aria-label="New subtask"
+            value={title}
+            maxLength={160}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          <button
+            className="link"
+            disabled={!extra}
+            onClick={() => {
+              if (extra) setSteps([...steps, extra]);
+              setTitle("");
+            }}
+          >
+            Add step
+          </button>
+        </div>
+      </div>
+      <div>
+        <label>
+          Depends on{" "}
+          <select
+            value=""
+            onChange={(e) => {
+              if (e.target.value) setNeeds([...needs, e.target.value]);
+            }}
+          >
+            <option value="">Choose a to-do</option>
+            {data?.open
+              .filter((t) => t.id !== task.id && !needs.includes(t.id) && !t.someday)
+              .map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title}
+                  {t.day ? ` · ${shortDay(t.day)}` : ""}
+                </option>
+              ))}
+          </select>
+        </label>
+        {selected.map((t) => (
+          <div key={t.id} className="row">
+            {t.title} {t.done_day ? "✓" : ""}
+            <button className="link" onClick={() => setNeeds(needs.filter((id) => id !== t.id))}>
+              Unlink
+            </button>
+          </div>
+        ))}
+      </div>
+      <button
+        className="button"
+        onClick={async () => {
+          const subtasks = extra ? [...steps, extra] : steps;
+          if (await save({ estimate_min: estimate ? Number(estimate) : null, category: category || null, needs, subtasks })) {
+            setTitle("");
+            setSteps(subtasks);
+          }
+        }}
+      >
+        Save task details
+      </button>
+    </div>
+  );
+}
+
 export function TaskRow({ task, today, showDay = true }: { task: Task; today: string; showDay?: boolean }) {
-  const { toast } = useShell();
+  const { toast, kind } = useShell();
   const [open, setOpen] = useState(false);
   const [complete, setComplete] = useState(false);
   const [date, setDate] = useState(today);
   const [schedule, setSchedule] = useState<Todo>(task);
   const [title, setTitle] = useState(task.title);
   const [note, setNote] = useState(task.note);
+  const remaining = task.subtasks.filter((s) => !s.done).length;
+  const blocked = !!(task.waiting_for.length || remaining || task.someday);
+  const toggle = () => {
+    setComplete(false);
+    setOpen(true);
+    setSchedule(task);
+  };
+  const swipe = useSwipe(toggle, () => {
+    if (blocked) toggle();
+    else {
+      setComplete(true);
+      setOpen(false);
+    }
+  });
   const late = !!task.day && task.day < today && !task.done_day;
   const act = async (work: () => Promise<unknown>) => {
     try {
@@ -215,13 +340,13 @@ export function TaskRow({ task, today, showDay = true }: { task: Task; today: st
       });
   };
   return (
-    <div className={`task ${task.done_day ? "done" : ""}`}>
+    <div className={`task ${task.done_day ? "done" : ""}`} {...(!task.done_day ? swipe : {})}>
       <button
         className="tick"
         role="checkbox"
         aria-checked={!!task.done_day}
         aria-label={task.done_day ? `Not done: ${task.title}` : `Done: ${task.title}`}
-        onClick={() => (task.done_day ? tick(today) : setComplete(!complete))}
+        onClick={() => (task.done_day ? tick(today) : blocked ? toggle() : setComplete(!complete))}
       />
       {task.done_day ? (
         <Link className="what" href={task.entry_id ? `/entry/?id=${task.entry_id}` : `/?day=${task.done_day}`}>
@@ -238,13 +363,28 @@ export function TaskRow({ task, today, showDay = true }: { task: Task; today: st
           }}
         >
           <span>{task.title}</span>
+          {(task.category || task.estimate_min || task.subtasks.length > 0) && (
+            <small>
+              {[
+                task.planned_min !== null && clock(task.planned_min),
+                task.estimate_min && duration(task.estimate_min),
+                task.category && kind(task.category),
+                task.subtasks.length > 0 && `${task.subtasks.length - remaining}/${task.subtasks.length} steps`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </small>
+          )}
+          {!!task.waiting_for.length && <small>Waiting for {task.waiting_for.join(", ")}</small>}
           <small className={late ? "bad" : ""}>
             {late
               ? `from ${shortDay(task.day!)}`
               : showDay
                 ? task.day
                   ? `${dayName(task.day, today)}, ${dayMonth(task.day)}`
-                  : "Set a day"
+                  : task.someday
+                    ? "Someday"
+                    : "Set a day"
                 : task.note.split("\n")[0]}
           </small>
           {task.deadline && <small className={task.deadline < today ? "bad" : ""}>Deadline {shortDay(task.deadline)}</small>}
@@ -262,7 +402,7 @@ export function TaskRow({ task, today, showDay = true }: { task: Task; today: st
           )}
         </button>
       )}
-      {complete && !task.done_day && (
+      {complete && !task.done_day && !blocked && (
         <div className="task-edit">
           <div className="row">
             <button className="chip" onClick={() => tick(today)}>
@@ -280,21 +420,34 @@ export function TaskRow({ task, today, showDay = true }: { task: Task; today: st
       )}
       {open && !task.done_day && (
         <div className="task-edit">
-          <DayChoice
-            value={task.day}
-            today={today}
-            change={async (day) => {
-              if (await patch({ day })) {
+          <button
+            className="link"
+            onClick={async () => {
+              if (await patch({ someday: !task.someday, day: null })) {
                 setOpen(false);
-                toast({
-                  text: day ? `${task.title}: ${dayName(day, today)}, ${dayMonth(day)}` : `${task.title} is back on the list`,
-                  undo: async () => {
-                    await patch({ day: task.day });
-                  },
-                });
+                toast({ text: task.someday ? "Moved to undated tasks" : "Moved to Someday" });
               }
             }}
-          />
+          >
+            {task.someday ? "Move to active tasks" : "Move to Someday"}
+          </button>
+          {!task.someday && (
+            <DayChoice
+              value={task.day}
+              today={today}
+              change={async (day) => {
+                if (await patch({ day })) {
+                  setOpen(false);
+                  toast({
+                    text: day ? `${task.title}: ${dayName(day, today)}, ${dayMonth(day)}` : `${task.title} is back on the list`,
+                    undo: async () => {
+                      await patch({ day: task.day });
+                    },
+                  });
+                }
+              }}
+            />
+          )}
           <input
             aria-label="To-do"
             value={title}
@@ -311,17 +464,29 @@ export function TaskRow({ task, today, showDay = true }: { task: Task; today: st
             onChange={(e) => setNote(e.target.value)}
             onBlur={() => note !== task.note && patch({ note })}
           />
-          <ScheduleFields today={today} value={schedule} change={(changes) => setSchedule({ ...schedule, ...changes })} />
-          {schedule.day !== task.day && <small>First planned day: {schedule.day}</small>}
-          <button
-            className="link"
-            onClick={async () => {
-              const { deadline, day, reminder_day, reminder_min, repeat } = schedule;
-              if (await patch({ deadline, day, reminder_day, reminder_min, repeat })) setOpen(false);
+          <TaskDetails
+            task={task}
+            save={async (changes) => {
+              if (!(await patch(changes))) return false;
+              toast({ text: "Saved task details" });
+              return true;
             }}
-          >
-            Save schedule
-          </button>
+          />
+          {!task.someday && (
+            <>
+              <ScheduleFields today={today} value={schedule} change={(changes) => setSchedule({ ...schedule, ...changes })} />
+              {schedule.day !== task.day && <small>First planned day: {schedule.day}</small>}
+              <button
+                className="link"
+                onClick={async () => {
+                  const { deadline, day, reminder_day, reminder_min, repeat } = schedule;
+                  if (await patch({ deadline, day, reminder_day, reminder_min, repeat })) setOpen(false);
+                }}
+              >
+                Save schedule
+              </button>
+            </>
+          )}
           <button className="link danger" onClick={remove}>
             Delete
           </button>
@@ -335,7 +500,7 @@ export function TaskRow({ task, today, showDay = true }: { task: Task; today: st
 export function DayTasks({ view }: { view: DayView }) {
   const { toast } = useShell();
   const { data } = useApi<TaskList>(view.day >= view.today ? "/tasks" : null);
-  const waiting = data?.open.filter((t) => !t.day) ?? [];
+  const waiting = data?.open.filter((t) => !t.day && !t.someday && !t.waiting_for.length) ?? [];
   const today = view.day === view.today;
   const visible = (t: Task) => !today || !data?.due.some((d) => d.id === t.id);
   const active = view.tasks.filter(visible),

@@ -75,6 +75,12 @@ def day(db: Session, on: date | None) -> Day:
     ]
     waking = [s for s in (x.clipped(preferences.waking_start, until) for x in logged) if s]
     skipped = journal.skipped if journal else []
+    scheduled = tasks.due(db, on)
+    filled.extend(
+        Span(t.planned_min, t.planned_min + t.estimate_min)
+        for t in scheduled
+        if t.day == on and t.planned_min is not None
+    )
     awaiting = (
         [
             e
@@ -97,7 +103,7 @@ def day(db: Session, on: date | None) -> Day:
         carried=carried,
         chapters=chapter_crud.touching(db, on, on),
         ongoing=entry_crud.ongoing(db) if on == now.date() else [],
-        tasks=tasks.due(db, on),
+        tasks=scheduled,
         summary=summarise(entries, preferences.overlap),
         waking_minutes=until - preferences.waking_start,
         logged_waking_minutes=covered(waking),

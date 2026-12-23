@@ -7,6 +7,7 @@ export type ChapterType = "trip" | "home" | "project" | "habit";
 export interface Place { id: string; name: string; path: string[] }
 
 export interface Entry {
+  reuse: string[]|null;
   updated_at:string;
   starred: boolean;
   id: string; parent_id: string | null; title: string; category: Category; activity: string | null; status: Status;
@@ -77,13 +78,22 @@ export type Overlap = "split" | "both";
 export interface Repeat { every: number; unit: "day"|"week"|"month"|"year"; basis: "scheduled"|"completed"; anchor?: number|null }
 export interface Schedule { deadline?: string|null; reminder_day?: string|null; reminder_min?: number|null; repeat?: Repeat|null }
 export interface Todo extends Schedule {title: string; day:string|null}
-export interface Task extends Todo { id: string; note: string; done_day: string | null; entry_id: string | null }
+export interface Task extends Todo {
+  id:string; note:string; done_day:string|null; entry_id:string|null;
+  category:string|null; estimate_min:number|null; planned_min:number|null; someday:boolean;
+  needs:string[]; waiting_for:string[]; subtasks:{title:string;done:boolean}[];
+}
+export interface Options {
+  day:string; windows:{start:number;end:number}[]; candidates:Task[]; reserved:Task[]; untimed:string[];
+}
 export interface TaskList { today: string; open: Task[]; done: Task[]; due: Task[] }
 
 export interface SearchResults {
+  intent:string|null;count:number;days:number;
   query: {
     strict: string[];
     words: string[]; category: string | null; activity: string | null; people: string[]; place: string | null; start: string | null; end: string | null;
+    completions:boolean;
     least_km: number | null; most_km: number | null; least_minutes: number | null; most_minutes: number | null; wants_latest: boolean;
   };
   entries: Entry[]; summary: Summary; chapters: Chapter[]; first_day: string | null; last_day: string | null;

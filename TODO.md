@@ -8,14 +8,10 @@ The [roadmap](ROADMAP.md) describes each feature and how to verify it. Remove it
 
 ## [3B. Tasks and planning](ROADMAP.md#3b-tasks-and-planning)
 
-- [ ] Add estimates, free-time suggestions and weekend planning.
-- [ ] Add categories, subtasks, dependencies and a Someday list.
 - [ ] Group errands by place, with nearby suggestions after stage 6.
 
 ## [3C. Everyday logging](ROADMAP.md#3c-everyday-logging)
 
-- [ ] Pin favourite activities and choose which details to reuse.
-- [ ] Add a chronological list, date picker and mobile swipe actions.
 - [ ] Preserve local dates and timezones while travelling.
 
 ## [4. Mobile access, privacy and cost](ROADMAP.md#4-mobile-access-privacy-and-cost)

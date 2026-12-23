@@ -13,7 +13,7 @@ MONTHS = (
     r"|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b"
 )
 ABBREVIATED = "jan feb mar apr may jun jul aug sep oct nov dec".split()
-# "Marathon" and "workout" are better searched as words than as every run or gym visit.
+# Handle "workout" as a category and "marathon" as a word.
 ACTIVITY_WORDS = {
     form: activity
     for activity, words in ACTIVITIES.items()
@@ -25,12 +25,13 @@ FILLER = set(
     "a an the i i've my me we our did do does was were is are have has had been be go went gone going when what where "
     "who which how many much often times time all every any everything anything show find list ever and or of to at in "
     "on with for from by during that there it last latest recent most first entries entry things thing visit visits "
-    "visited see saw seen meet met".split()
+    "visited see saw seen meet met about instead also then spent spend far total".split()
 )
 
 
 @dataclass
 class Query:
+    completions: bool = False
     words: list[str] = field(default_factory=list)
     category: str | None = None
     activity: str | None = None
@@ -52,7 +53,11 @@ def read_query(
     query = Query()
     rest = " ".join(text.replace("’", "'").split())
     query.wants_latest = bool(
-        re.search(r"\b(?:last time|did i last|have i last|latest|most recent)\b", rest, re.I)
+        re.search(
+            r"\b(?:last time|did i last|have i last|latest|most recent|when was (?:my |the )?last(?! (?:week|month|year)))\b",
+            rest,
+            re.I,
+        )
     )
 
     def take(pattern: str) -> re.Match | None:
@@ -72,7 +77,13 @@ def read_query(
             query.place = name
             break
     query.start, query.end = _dates(take, today)
-
+    if take(r"\b(?:tasks?|to[ -]?dos?)\b"):
+        query.completions = True
+        take(r"\b(?:complete[d]?|finish(?:ed)?|done|tick(?:ed)? off|get done)\b")
+    if take(r"\b(?:(?:go|went|going|gone) out|outings?)\b"):
+        query.category = "outings"
+    if take(r"\bworkouts?\b"):
+        query.category = "exercise"
     by_name = {w.lower(): c.key for c in categories for w in (c.name, c.key)}
     for name, key in sorted(by_name.items(), key=lambda x: -len(x[0])):
         if take(rf"(?<!\w){re.escape(name)}(?!\w)"):
@@ -86,6 +97,47 @@ def read_query(
         else:
             query.words.append(word)
     return query
+
+
+def question(text: str) -> str | None:
+    for intent, pattern in (
+        ("first", r"\bfirst\b"),
+        ("days", r"\bhow many days\b"),
+        ("distance", r"\bhow (?:far|many (?:km|kilomet(?:re|er)s))\b"),
+        ("duration", r"\bhow (?:much time|long|many hours)\b"),
+        ("count", r"\bhow (?:many|often)\b"),
+        ("last", r"^when\b"),
+    ):
+        if re.search(pattern, text.strip(), re.I):
+            return intent
+    return None
+
+
+def subject(text: str) -> str:
+    return re.sub(r"\bhow many (?:days|hours|km|kilomet(?:re|er)s)\b|\bhow long\b", "", text, flags=re.I)
+
+
+def follow_up(previous: Query, current: Query) -> None:
+    """Reuse omitted filters, replacing the previous period or subject as one unit."""
+    if not current.start and not current.end:
+        current.start, current.end = previous.start, previous.end
+    if not (current.words or current.category or current.activity or current.completions):
+        current.completions = previous.completions
+        current.words, current.category, current.activity = (
+            previous.words,
+            previous.category,
+            previous.activity,
+        )
+    if not current.place:
+        current.place = previous.place
+    if not current.people:
+        current.people = previous.people
+    if all(
+        getattr(current, name) is None for name in ("least_km", "most_km", "least_minutes", "most_minutes")
+    ):
+        current.least_km, current.most_km = previous.least_km, previous.most_km
+        current.least_minutes, current.most_minutes = previous.least_minutes, previous.most_minutes
+        current.strict = previous.strict.copy()
 
 
 def _amounts(query: Query, take) -> None:

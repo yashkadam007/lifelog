@@ -2,9 +2,9 @@
 
 Lifelog should make three things easy: capture what happened while it's fresh, choose what to do with an open afternoon, and find a memory years later.
 
-The everyday logging release covers all 11 review fixes, the first three task features and the first two everyday logging features. [TODO.md](TODO.md) tracks the work still open, including a second backup location and phone push notifications.
+The planning release adds a weekend planner, task details, favourites, faster day navigation, answers in Search and a weekly review. [TODO.md](TODO.md) tracks the work still open, including a second backup location and phone push notifications.
 
-**Shipped:** `3A.01`, `3A.02`, `3A.03`, `3A.04`, `3A.05`, `3A.06`, `3A.07`, `3A.08`, `3A.09`, `3A.10`, `3A.11`, `3B.01`, `3B.02`, `3B.03`, `3C.01`, `3C.02`.
+**Shipped:** `3A.01`, `3A.02`, `3A.03`, `3A.04`, `3A.05`, `3A.06`, `3A.07`, `3A.08`, `3A.09`, `3A.10`, `3A.11`, `3B.01`, `3B.02`, `3B.03`, `3B.04`, `3B.05`, `3C.01`, `3C.02`, `3C.03`, `3C.04`.
 
 | Stage | What you'll be able to do | Depends on |
 | --- | --- | --- |
@@ -93,6 +93,8 @@ Start HTTPS as soon as DNS access is available. It can run in parallel with earl
 - Compute counts, durations and comparisons locally. If enabled, Sonnet can interpret a question. Keep the full history on the server and respect private mode and the AI budget.
 - Expand **On this day** into a memories feed. Show related visits, people and activities beside an entry.
 
+**Shipped so far in questions:** first, last, count, day, distance and duration questions; completed to-dos; and follow-ups that keep the earlier filters. Period comparisons, personal records and AI interpretation are still open.
+
 ### Look back
 
 | Review | Include |
@@ -100,6 +102,8 @@ Start HTTPS as soon as DNS access is available. It can run in parallel with earl
 | Weekly | Highlights, activities, time by category, people, unfinished plans and a chance to plan next week |
 | Monthly | Trends, new experiences, new places and changes from the previous month |
 | Yearly | A personal recap built from selected memories, milestones, chapters and totals |
+
+**Shipped so far in reviews:** the weekly review. Monthly and yearly recaps are still open.
 
 Add an activity heatmap, milestones such as a first marathon or 100th gym session, and a view of which areas received more or less logged time. Show missing coverage and the overlap setting. Keep factual summaries as the default and make AI reflections optional.
 

@@ -12,13 +12,16 @@ from lifelog.crud import chapters as chapter_crud
 from lifelog.crud import entries as entry_crud
 from lifelog.crud import names as name_crud
 from lifelog.crud import preferences as preference_crud
+from lifelog.crud import tasks as task_crud
 from lifelog.db.models import Chapter, Entry
-from lifelog.parsing.query import Query, read_query
+from lifelog.parsing.query import Query, follow_up, question, read_query, subject
 from lifelog.services.summaries import Summary, happened, summarise
+from lifelog.services.tasks import words
 from lifelog.vocabulary import Status
 
 # Each chip a person can take off, and the filters it stands for.
 PARTS = {
+    "tasks": ("completions",),
     "what": ("words", "category", "activity"),
     "with": ("people",),
     "where": ("place",),
@@ -30,6 +33,9 @@ PARTS = {
 
 @dataclass
 class Results:
+    intent: str | None
+    count: int
+    days: int
     query: Query
     entries: list[Entry]  # newest first
     summary: Summary
@@ -38,15 +44,20 @@ class Results:
     last_day: date | None
 
 
-def search(db: Session, text: str, without: set[str]) -> Results:
+def search(db: Session, text: str, without: set[str], previous: str = "") -> Results:
     places = name_crud.every_place(db)
-    query = read_query(
-        text,
+    context = dict(
         today=get_settings().now().date(),
         people=name_crud.all_people(db),
         places=[p.name for p in places],
         categories=category_crud.words(db),
     )
+    query = read_query(subject(text), **context)
+    intent = question(text) or ("last" if query.wants_latest else None)
+    if previous:
+        prior = read_query(subject(previous), **context)
+        follow_up(prior, query)
+        intent = intent or question(previous) or ("last" if prior.wants_latest else None)
     empty = Query()
     for part in without & PARTS.keys():
         for name in PARTS[part]:
@@ -54,10 +65,32 @@ def search(db: Session, text: str, without: set[str]) -> Results:
             if name in query.strict:
                 query.strict.remove(name)
     asked = any(getattr(query, n) != getattr(empty, n) for names in PARTS.values() for n in names)
-    found = [e for e in entry_crud.between(db, query.start, query.end) if matches(e, query)] if asked else []
+    aliases = {}
+    if query.words or query.completions:
+        aliases = {t.entry_id: t.title for t in task_crud.done(db, limit=None) if t.entry_id}
+    found = (
+        [
+            e
+            for e in entry_crud.between(db, query.start, query.end)
+            if (not intent or e.status == Status.HAPPENED)
+            and (not query.completions or e.id in aliases)
+            and matches(e, query, aliases.get(e.id, ""))
+        ]
+        if asked
+        else []
+    )
     days = [e.day for e in happened(found)]
+    count = len(days)
+    if not query.completions and (
+        query.category == "outings"
+        or (query.people and not query.words and not query.activity and not query.category)
+    ):
+        count = len({e.parent_id or e.id for e in happened(found)})
     names = [*query.words, *([query.place.lower()] if query.place else [])]
     return Results(
+        count=count,
+        days=len(set(days)),
+        intent=intent,
         query=query,
         entries=found[::-1],
         summary=summarise(found, preference_crud.get(db).overlap),
@@ -71,7 +104,7 @@ def search(db: Session, text: str, without: set[str]) -> Results:
     )
 
 
-def matches(entry: Entry, query: Query) -> bool:
+def matches(entry: Entry, query: Query, task_title: str = "") -> bool:
     if entry.status == Status.SKIPPED:
         return False
     if query.category and entry.category != query.category:
@@ -105,6 +138,7 @@ def matches(entry: Entry, query: Query) -> bool:
     text = " ".join(
         [
             entry.title,
+            task_title,
             entry.note,
             *entry.foods,
             *path,
@@ -112,7 +146,10 @@ def matches(entry: Entry, query: Query) -> bool:
             *map(str, entry.fields.values()),
         ]
     ).lower()
-    return all(_mentions(word, text) for word in query.words)
+    if all(_mentions(word, text) for word in query.words):
+        return True
+    terms = words(" ".join(query.words))
+    return bool(terms) and terms <= words(text)
 
 
 def _mentions(word: str, text: str) -> bool:

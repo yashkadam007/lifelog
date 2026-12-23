@@ -9,6 +9,13 @@ from lifelog.db.models import Task
 from lifelog.errors import NotFound
 
 
+def reserve_write(db: Session) -> None:
+    """Serialise the read and confirmation of time slots across devices."""
+    connection = db.connection()
+    if not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+
+
 def get(db: Session, task_id: str) -> Task:
     task = db.get(Task, task_id)
     if task is None:
@@ -35,6 +42,10 @@ def done(db: Session, *, limit: int | None = 30) -> list[Task]:
 
 def following(db: Session, task: Task) -> Task | None:
     return db.scalar(select(Task).where(Task.previous_id == task.id))
+
+
+def dependents(db: Session, task: Task) -> list[Task]:
+    return list(db.scalars(select(Task).where(Task.prerequisites.contains(task))))
 
 
 def for_entry(db: Session, entry_id: str) -> Task | None:
