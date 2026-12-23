@@ -213,6 +213,7 @@ class PersonTimeOut(View):
     name: str
     times: int
     minutes: int
+    trip_days: int
 
 
 class YearOut(View):

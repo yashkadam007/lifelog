@@ -1,7 +1,7 @@
 """A year, or everything so far, added up."""
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 
 from sqlalchemy.orm import Session
 
@@ -11,6 +11,7 @@ from lifelog.crud import entries as entry_crud
 from lifelog.crud import preferences as preference_crud
 from lifelog.db.models import Chapter, Entry
 from lifelog.services.summaries import Summary, happened, minutes, outermost, run_km, spans, summarise
+from lifelog.services.trips import travelled
 from lifelog.timeline import within_hours
 from lifelog.vocabulary import ChapterType
 
@@ -28,6 +29,7 @@ class PersonTime:
     name: str
     times: int
     minutes: int
+    trip_days: int
 
 
 @dataclass
@@ -56,7 +58,9 @@ def year(db: Session, which: int | None) -> Year:
     entries = happened(entry_crud.between(db, start, end))
     if which is None and entries:
         start = entries[0].day
-    chapters = chapter_crud.touching(db, start, date(which, 12, 31) if which else end)
+    since = start if which else date.min  # a trip can be older than the first entry
+    chapters = chapter_crud.touching(db, since, date(which, 12, 31) if which else end)
+    _, away = travelled([c for c in chapters if c.type == ChapterType.TRIP], today)
     waking = ((end - start).days + 1) * (preferences.waking_end - preferences.waking_start)
     awake = within_hours(spans(entries, start), preferences.waking_start, preferences.waking_end)
     labels = [f"{which}-{month:02}" for month in range(1, 13)] if which else [str(y) for y in years]
@@ -73,26 +77,40 @@ def year(db: Session, which: int | None) -> Year:
         periods=[Period(k, len(v), minutes(v), run_km(v)) for k, v in by_label.items()],
         chapters=chapters,
         runs=sum(e.activity == "run" for e in entries),
-        days_away=len(_days_of([c for c in chapters if c.type == ChapterType.TRIP], start, end)),
-        new_places=sum(start <= day <= end for day in entry_crud.first_visits(db).values()),
+        days_away=sum(since <= day <= end for day in away),
+        new_places=sum(since <= day <= end for day in _first_visits(db, today).values()),
         waking_share=awake / waking if waking > 0 else 0,
-        people=_people(entries),
+        people=_people(entries, chapters, today, since, end),
     )
 
 
-def _days_of(chapters: list[Chapter], start: date, end: date) -> set[date]:
-    """Each day once, however many trips cover it."""
-    days: set[date] = set()
-    for chapter in chapters:
-        first, last = max(chapter.start_day, start), min(chapter.end_day or end, end)
-        days.update(first + timedelta(days=n) for n in range((last - first).days + 1))
-    return days
+def _first_visits(db: Session, today: date) -> dict[str, date]:
+    """The day each place was first reached, on an entry or a trip."""
+    first = entry_crud.first_visits(db)
+    for chapter in chapter_crud.everything(db):
+        if chapter.place_id and travelled([chapter], today)[0]:
+            first[chapter.place_id] = min(first.get(chapter.place_id, today), chapter.start_day)
+    return first
 
 
-def _people(entries: list[Entry]) -> list[PersonTime]:
-    together: dict[str, list[Entry]] = {}
+def _people(
+    entries: list[Entry], chapters: list[Chapter], today: date, since: date, end: date
+) -> list[PersonTime]:
+    """Most hours first. Days on trips are kept apart, because nobody logged their hours."""
+    together: dict[str, tuple[list[Entry], list[Chapter]]] = {}
     for entry in entries:
         for person in entry.people:
-            together.setdefault(person.name, []).append(entry)
-    result = [PersonTime(name, len(outermost(list_)), minutes(list_)) for name, list_ in together.items()]
-    return sorted(result, key=lambda p: (-p.minutes, -p.times, p.name))
+            together.setdefault(person.name, ([], []))[0].append(entry)
+    for chapter in travelled(chapters, today)[0]:
+        for person in chapter.people:
+            together.setdefault(person.name, ([], []))[1].append(chapter)
+    result = [
+        PersonTime(
+            name,
+            len(outermost(shared)),
+            minutes(shared),
+            sum(since <= day <= end for day in travelled(trips, today)[1]),
+        )
+        for name, (shared, trips) in together.items()
+    ]
+    return sorted(result, key=lambda p: (-p.minutes, -p.times, -p.trip_days, p.name))

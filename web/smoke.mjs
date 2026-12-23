@@ -100,6 +100,7 @@ try {
     await look("year", "/year/", "Where your logged time went");
     const [bar, strip] = await Promise.all([page.locator(".year-lanes a", { hasText: "Lake trip" }), page.locator(".year-months")].map((l) => l.boundingBox()));
     if (day(-200).slice(0, 4) === today.slice(0, 4)) assert.ok(Math.abs(bar.width / strip.width - 6 / 365) < .004, "a six-day trip is drawn six days long");
+    if (day(-200).slice(0, 4) === today.slice(0, 4)) await page.getByRole("link", { name: /Noor/ }).getByText("6 days on trips").waitFor();
     await look("alltime", "/year/?year=all", "Kilometres run, by year");
     await look("people", "/people/", "Haven’t seen in a while");
     await look("person", "/person/?id=dev", "What you do together");

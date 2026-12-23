@@ -102,7 +102,7 @@ export interface SearchResults {
 export interface YearView {
   year: number | null; years: number[]; start: string; end: string; summary: Summary; overlap: Overlap; chapters: Chapter[];
   periods: { label: string; entries: number; minutes: number; run_km: number }[];
-  runs: number; days_away: number; new_places: number; waking_share: number; people: { name: string; times: number; minutes: number }[];
+  runs: number; days_away: number; new_places: number; waking_share: number; people: { name: string; times: number; minutes: number; trip_days: number }[];
 }
 
 export interface Person { id: string; name: string; relation: string; note: string }

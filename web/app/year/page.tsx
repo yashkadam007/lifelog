@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useShell } from "@/components/Shell";
-import { Problem, Shares, Stat } from "@/components/Views";
+import { count, Problem, Shares, Stat } from "@/components/Views";
 import { announceChange, api, useApi } from "@/lib/api";
 import { lanes } from "@/lib/lanes";
 import { addDays, dateRange, dayMonthYear, hoursText, km, periodName } from "@/lib/time";
@@ -62,7 +62,7 @@ export default function Year() {
         {summary.run_km > 0 && <section className="panel"><h2>Kilometres run, by {data.year ? "month" : "year"}</h2><div className="bars" role="img" aria-label={data.periods.map((p) => `${periodName(p.label)} ${p.run_km}`).join(", ")}>{data.periods.map((p) => <div key={p.label}><small>{p.run_km ? Math.round(p.run_km) : ""}</small><i style={{ height: `${(p.run_km / most) * 100}%` }} /><small>{periodName(p.label)}</small></div>)}</div></section>}
       </div>
       <aside>
-        <section className="panel"><h2>Most time with</h2>{data.people.slice(0, 8).map((p) => <Link key={p.name} className="line" href={`/person/?id=${encodeURIComponent(p.name)}`}><span>{p.name}</span><small>{p.minutes ? hoursText(p.minutes) : `${p.times} ${p.times === 1 ? "time" : "times"}`}</small></Link>)}
+        <section className="panel"><h2>Most time with</h2>{data.people.slice(0, 8).map((p) => <Link key={p.name} className="line" href={`/person/?id=${encodeURIComponent(p.name)}`}><span>{p.name}</span><small>{[p.minutes ? hoursText(p.minutes) : p.times > 0 && count(p.times, "time"), p.trip_days > 0 && `${count(p.trip_days, "day")} on trips`].filter(Boolean).join(" · ")}</small></Link>)}
           {!data.people.length && <p className="hint">Nobody yet. Say who you were with, like “dinner with Sam”.</p>}</section>
       </aside>
     </div>

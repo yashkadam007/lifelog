@@ -90,7 +90,12 @@ def test_year(api, log):
     )
     assert year["new_places"] == 1  # Riverton itself; Old Mill was new in 2025
     assert [p["entries"] for p in year["periods"]][9:] == [2, 1, 0]
-    assert year["years"] == [2025, 2026] and year["people"][0] == {"name": "Alex", "times": 1, "minutes": 150}
+    assert year["years"] == [2025, 2026] and year["people"][0] == {
+        "name": "Alex",
+        "times": 1,
+        "minutes": 150,
+        "trip_days": 0,
+    }
     assert year["waking_share"] == pytest.approx((60 + 150) / (313 * 960))
     every = api.get("/api/year").json()
     assert [p["label"] for p in every["periods"]] == ["2025", "2026"] and every["start"] == "2025-10-21"
@@ -215,6 +220,32 @@ def test_trips_count_for_places(api, trips):
     into = cards["Bluewater"]["place"]["id"]
     api.post(f"/api/places/{cards['Lowtown']['place']['id']}/merge", json={"into": into})
     assert [c["title"] for c in api.get(f"/api/places/{into}").json()["chapters"]] == ["Lake", "Lowtown"]
+
+
+def test_trips_count_in_the_year(api, add, trips):
+    add("Coffee", day="2026-11-02", people=["Lee"], place="Norland", duration_min=30)
+    year = lambda y: api.get("/api/year", params={"year": y} if y else {}).json()  # noqa: E731
+    found = year(2026)
+    # Norland, Lowtown, Hightown and Bluewater. Farland waits until the trip begins.
+    assert (found["new_places"], found["days_away"]) == (4, 8)
+    assert [(p["name"], p["minutes"], p["trip_days"]) for p in found["people"]] == [
+        ("Lee", 30, 2),
+        ("Noor", 0, 8),
+    ]
+    old = {
+        "title": "Old",
+        "type": "trip",
+        "start_day": "2024-12-30",
+        "end_day": "2025-01-02",
+        "place": "Farland",
+    }
+    api.post("/api/chapters", json={**old, "people": ["Noor"]})
+    assert (year(2025)["days_away"], year(2025)["people"][0]["trip_days"], year(2025)["new_places"]) == (
+        2,
+        2,
+        0,
+    )
+    assert (year(None)["days_away"], year(None)["new_places"]) == (12, 5)
 
 
 def test_splitting_or_counting_both(api, add):
