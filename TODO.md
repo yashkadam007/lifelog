@@ -5,31 +5,15 @@ The [roadmap](ROADMAP.md) describes each feature and how to verify it. Remove it
 ## [3A. Reliable records](ROADMAP.md#3a-reliable-records)
 
 - [ ] Set up encrypted off-machine backups, stale-copy warnings and a test restore. Needs a second destination.
-- [ ] 1. Detect duplicates between manual workouts and Fitlog imports.
-- [ ] 2. Match logged errands to open tasks.
-- [ ] 3. Let users choose the actual completion date.
-- [ ] 4. Ask which ongoing activity to finish when several are open.
-- [ ] 5. Use an explicit return time as the outing's end.
-- [ ] 6. Count only the time each companion was present.
-- [ ] 7. Distinguish strict and inclusive search limits.
-- [ ] 8. Honour the selected day in mobile quick add.
-- [ ] 9. Recover interrupted drafts.
-- [ ] 10. Lock idle foreground screens and dialogs.
-- [ ] 11. Parse reminder times and show scheduling status.
 
 ## [3B. Tasks and planning](ROADMAP.md#3b-tasks-and-planning)
 
-- [ ] Add completion history and undo for matched tasks.
-- [ ] Separate planned days, deadlines and timed reminders. Add snooze and a due list.
-- [ ] Support recurring tasks on a calendar or after completion.
 - [ ] Add estimates, free-time suggestions and weekend planning.
 - [ ] Add categories, subtasks, dependencies and a Someday list.
 - [ ] Group errands by place, with nearby suggestions after stage 6.
 
 ## [3C. Everyday logging](ROADMAP.md#3c-everyday-logging)
 
-- [ ] Preview and undo natural language follow-ups and edits.
-- [ ] Add daily notes, highlights and a day-end review.
 - [ ] Pin favourite activities and choose which details to reuse.
 - [ ] Add a chronological list, date picker and mobile swipe actions.
 - [ ] Preserve local dates and timezones while travelling.

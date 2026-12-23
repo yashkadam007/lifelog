@@ -27,7 +27,7 @@ def test_an_outing_ends_with_its_details_inside(api, out):
     assert (outing["status"], outing["end_min"], sorted(outing["people"])) == (
         "happened",
         1015,
-        ["Alex", "Sam"],
+        [],  # Guests at one stop did not necessarily attend the whole outing.
     )
     assert (dinner["start_min"], dinner["parent_id"]) == (None, out["id"])
 

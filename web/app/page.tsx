@@ -6,6 +6,7 @@ import { Icon } from "@/components/Icon";
 import { useShell } from "@/components/Shell";
 import { Ongoing } from "@/components/Ongoing";
 import { DayTasks } from "@/components/Tasks";
+import { Review, WorkoutMatches } from "@/components/Review";
 import { Timeline } from "@/components/Timeline";
 import { Problem, Stepper, ViewTabs } from "@/components/Views";
 import { dateRange, dayName, entryName, hoursText, isDay, km, longDay, progress } from "@/lib/time";
@@ -28,6 +29,8 @@ export default function Today() {
     </header>
     <button className="ask" onClick={() => log({ day })}><Icon name="plus" size={20} /><span>Log anything, any day: “gym 6 to 8”, “ran 15 km for 2 hours on Tuesday”</span><kbd>⌘K</kbd></button>
     {view.ongoing.map((e) => <Ongoing key={e.id} entry={e} view={view} />)}
+    <WorkoutMatches view={view}/>
+    {view.day<=view.today && <Review key={view.day} view={view}/>}
     <div className="columns">
       <Timeline key={view.day} view={view} />
       <aside>

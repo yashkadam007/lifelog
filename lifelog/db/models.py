@@ -124,6 +124,7 @@ class Entry(Base):
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
     deleted_at: Mapped[datetime | None]
     deleted_by: Mapped[str | None]  # "me" or "source"
+    starred: Mapped[bool] = mapped_column(default=False)
 
     place: Mapped[Place | None] = relationship(lazy="joined")
     people: Mapped[list[Person]] = relationship(secondary=entry_people, lazy="selectin", order_by=Person.name)
@@ -187,8 +188,34 @@ class Task(Base):
     note: Mapped[str] = mapped_column(Text, default="")
     day: Mapped[date | None]
     done_day: Mapped[date | None]
+    deadline: Mapped[date | None]
+    reminder_day: Mapped[date | None]
+    reminder_min: Mapped[int | None]
+    repeat: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    previous_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), unique=True)
+    owns_entry: Mapped[bool] = mapped_column(default=True)
     entry_id: Mapped[str | None] = mapped_column(ForeignKey("entries.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class Journal(Base):
+    __tablename__ = "journal"
+    day: Mapped[date] = mapped_column(primary_key=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    skipped: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class Separate(Base):
+    __tablename__ = "separate_workouts"
+    undo: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    manual: Mapped[str] = mapped_column(ForeignKey("entries.id", ondelete="CASCADE"), primary_key=True)
+    synced: Mapped[str] = mapped_column(ForeignKey("entries.id", ondelete="CASCADE"), primary_key=True)
+
+
+class Capture(Base):
+    __tablename__ = "captures"
+    key: Mapped[str] = mapped_column(primary_key=True)
+    result: Mapped[dict] = mapped_column(JSON)
 
 
 class CategoryRow(Base):

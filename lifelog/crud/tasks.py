@@ -31,3 +31,11 @@ def done(db: Session, *, limit: int | None = 30) -> list[Task]:
         select(Task).where(Task.done_day.is_not(None)).order_by(Task.done_day.desc(), Task.created_at.desc())
     )
     return list(db.scalars(query.limit(limit)))
+
+
+def following(db: Session, task: Task) -> Task | None:
+    return db.scalar(select(Task).where(Task.previous_id == task.id))
+
+
+def for_entry(db: Session, entry_id: str) -> Task | None:
+    return db.scalar(select(Task).where(Task.entry_id == entry_id))

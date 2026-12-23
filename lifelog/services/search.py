@@ -51,6 +51,8 @@ def search(db: Session, text: str, without: set[str]) -> Results:
     for part in without & PARTS.keys():
         for name in PARTS[part]:
             setattr(query, name, getattr(empty, name))
+            if name in query.strict:
+                query.strict.remove(name)
     asked = any(getattr(query, n) != getattr(empty, n) for names in PARTS.values() for n in names)
     found = [e for e in entry_crud.between(db, query.start, query.end) if matches(e, query)] if asked else []
     days = [e.day for e in happened(found)]
@@ -85,10 +87,15 @@ def matches(entry: Entry, query: Query) -> bool:
     path = [p.lower() for p in entry.place.path] if entry.place else []
     if query.place and query.place.lower() not in path:
         return False
-    for value, least, most in (
-        (entry.distance_km, query.least_km, query.most_km),
-        (entry.minutes, query.least_minutes, query.most_minutes),
+    for value, least, most, unit in (
+        (entry.distance_km, query.least_km, query.most_km, "km"),
+        (entry.minutes, query.least_minutes, query.most_minutes, "minutes"),
     ):
+        if value is not None and (
+            (value == least and f"least_{unit}" in query.strict)
+            or (value == most and f"most_{unit}" in query.strict)
+        ):
+            return False
         if least is not None and (value is None or value < least):
             return False
         if most is not None and (value is None or value > most):

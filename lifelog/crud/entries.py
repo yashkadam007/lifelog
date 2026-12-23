@@ -95,6 +95,16 @@ def frequent(db: Session, *, since: date, limit: int = 4) -> list[Entry]:
     return list({e.title.lower(): e for e in db.scalars(query)}.values())
 
 
+def pending(db: Session, on: date) -> list[Entry]:
+    return list(
+        db.scalars(
+            select(Entry)
+            .where(Entry.deleted_at.is_(None), Entry.day <= on, Entry.status.in_(["planned", "ongoing"]))
+            .order_by(Entry.day.desc())
+        )
+    )
+
+
 def ongoing(db: Session) -> list[Entry]:
     """Started and not finished, latest first."""
     query = select(Entry).where(Entry.status == Status.ONGOING, Entry.deleted_at.is_(None))

@@ -11,6 +11,7 @@ from lifelog.crud import categories as category_crud
 from lifelog.crud import chapters as chapter_crud
 from lifelog.crud import entries as entry_crud
 from lifelog.crud import names as name_crud
+from lifelog.crud import tasks as task_crud
 from lifelog.db.models import Chapter, Entry, utcnow
 from lifelog.errors import Invalid
 from lifelog.services import membership
@@ -67,9 +68,12 @@ class EntryChange(BaseModel):
     foods: list[str] | None = Field(default=None, max_length=30)
     note: str | None = Field(default=None, max_length=5000)
     fields: dict[str, str] | None = Field(default=None, max_length=30)
+    starred: bool | None = None
+    expected: datetime | None = None
 
 
 class Finish(BaseModel):
+    throughout: list[str] = Field(default_factory=list, max_length=30)
     """When something in progress ended, if known, and what happened during it."""
 
     end_min: int | None = Field(default=None, ge=0, lt=1440)
@@ -131,6 +135,8 @@ def create(db: Session, items: list[NewEntry]) -> list[Entry]:
 
 def change(db: Session, entry_id: str, changes: EntryChange) -> Entry:
     entry = entry_crud.get(db, entry_id)
+    if changes.expected and changes.expected != entry.updated_at:
+        raise Invalid("This entry changed. Check it again.")
     sent = {name: getattr(changes, name) for name in changes.model_fields_set}
     if entry.source != "manual" and (locked := SOURCE_OWNED & sent.keys()):
         raise Invalid(f"{', '.join(sorted(locked))} comes from {entry.source.title()}. Change it there.")
@@ -160,7 +166,15 @@ def change(db: Session, entry_id: str, changes: EntryChange) -> Entry:
         entry.note = (sent["note"] or "").strip()
     if "fields" in sent:
         entry.fields = sent["fields"] or {}
+    if changes.starred is not None:
+        entry.starred = changes.starred
+    if "day" in sent or "status" in sent:
+        if task := task_crud.for_entry(db, entry.id):
+            if entry.status != Status.HAPPENED or (task.repeat and entry.day != task.done_day):
+                raise Invalid("Reopen the linked to-do first.")
+            task.done_day = entry.day
     _attach(db, entry, **{k: sent[k] for k in ("place", "people", "foods") if k in sent})
+    entry.updated_at = utcnow()
     db.flush()
     return entry
 
@@ -181,7 +195,8 @@ def finish(db: Session, entry_id: str, item: Finish) -> list[Entry]:
     inner = create(db, item.entries)
     for one in inner:
         one.parent_id = entry.id
-    _attach(db, entry, people=[p.name for e in (entry, *inner) for p in e.people])
+    if item.throughout:
+        _attach(db, entry, people=[*[p.name for p in entry.people], *item.throughout])
     db.flush()
     return [entry, *inner]
 

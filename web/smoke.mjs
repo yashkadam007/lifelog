@@ -209,6 +209,7 @@ try {
   await phone.goto(`${base}/`);
   await phone.getByLabel("Add from your list").selectOption({ label: "Get painting framed" });
   await phone.getByRole("checkbox", { name: "Done: Get painting framed" }).click();
+  await phone.getByRole("button", { name: "Done today" }).click();
   await phone.getByText(/^Done: Get painting framed/).waitFor();
   assert.ok((await call("/day")).entries.some((e) => e.title === "Get painting framed"));
 
@@ -226,6 +227,56 @@ try {
   await phone.getByRole("button", { name: /^Remove When/ }).click();
   await phone.locator("main").getByText("Lunch · Corner Cafe").waitFor();
 
+  // Recover a hand-edited draft on the selected date without persisting its contents in the browser.
+  await phone.goto(`${base}/?day=${y}`);
+  await say("What did you do?", "Changed the bike oil");
+  const match=phone.getByLabel("Complete matching to-do");
+  const oil=(await call("/tasks")).open.find(t=>t.title==="Change bike oil");
+  await match.selectOption(oil.id);
+  assert.equal(await phone.getByRole("button",{name:"Yesterday",exact:true}).getAttribute("aria-pressed"),"true");
+  const backed=phone.waitForResponse(r=>r.url().includes("/draft-backup/") && r.request().postData()?.includes("Bike serviced") && r.ok());
+  await phone.getByLabel("What",{exact:true}).fill("Bike serviced");
+  await backed;
+  await phone.reload();
+  await phone.getByText(/Draft restored/).waitFor();
+  assert.equal(await phone.getByLabel("What",{exact:true}).inputValue(),"Bike serviced");
+  assert.equal(await match.inputValue(),oil.id);
+  await phone.getByRole("button",{name:"Save",exact:true}).click();
+  await phone.getByText(/Saved: Bike serviced/).waitFor();
+  assert.equal((await call("/tasks")).done.find(t=>t.id===oil.id).done_day,y);
+  await phone.getByRole("button",{name:"Undo"}).click();
+  await phone.waitForFunction(async()=> (await (await fetch("/api/tasks")).json()).open.some(t=>t.title==="Change bike oil"));
+  assert.equal(await phone.evaluate(()=>sessionStorage.getItem("lifelog.draft")),null);
+  await say("What did you do?", "add Guest to yesterday's dinner");
+  await phone.locator(".edit-choice").click();
+  await phone.getByRole("button",{name:"Apply"}).click();
+  await phone.getByText("Updated Dinner").waitFor();
+  assert.ok((await call(`/entries/${dinner.id}`)).entry.people.includes("Guest"));
+  await phone.getByRole("button",{name:"Undo"}).click();
+  await phone.waitForFunction(async id=>!(await (await fetch(`/api/entries/${id}`)).json()).entry.people.includes("Guest"),dinner.id);
+  await phone.locator("summary").filter({hasText:"Review day"}).click();
+  await phone.getByLabel("Day note").fill("Clear skies");
+  await phone.getByRole("button",{name:"Save note"}).click();
+  await phone.getByText("Saved day note").waitFor();
+  await phone.getByRole("button",{name:/☆ Morning run/}).click();
+  await phone.getByRole("button",{name:/★ Morning run/}).waitFor();
+  assert.equal((await call(`/day?day=${y}`)).note,"Clear skies");
+  assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"Review fits on a phone");
+  await phone.getByRole("button",{name:"Skip gap"}).first().click();
+  await phone.getByRole("button",{name:"Show skipped gaps"}).waitFor();
+  await phone.goto(base+"/");
+  await say("What did you do?", "Remind me Sunday at 10 am");
+  await phone.getByText(/No push notification scheduled/).waitFor();
+  assert.equal(await phone.getByLabel("Reminder time").inputValue(),"10:00");
+  await phone.getByRole("button",{name:"Cancel",exact:true}).click();
+  await call("/tasks","POST",[{title:"Test reminder",reminder_day:y,reminder_min:600}]);
+  await phone.reload();
+  await phone.getByRole("heading",{name:"Reminders due"}).waitFor();
+  await phone.getByRole("button",{name:"Next month"}).click();
+  await phone.getByText(/Reminder moved/).waitFor();
+  assert.equal((await call("/tasks")).due.length,0);
+
+  await phone.clock.install();
   await phone.goto(`${base}/settings/`);
   await phone.getByRole("button", { name: "+ Add category" }).click();
   await phone.getByLabel("Name", { exact: true }).fill("Photography"); await phone.getByLabel("Words").fill("camera");
@@ -242,6 +293,13 @@ try {
   await phone.getByLabel("Passcode", { exact: true }).fill("2468"); await phone.getByRole("button", { name: "Unlock" }).click();
   await phone.getByRole("heading", { name: "Settings" }).waitFor();
   assert.ok((await fetch(`${base}/api/day`)).status === 401, "another device has to unlock too");
+  await say("What did you do?", "Lunch with Guest");
+  await phone.getByLabel("What",{exact:true}).waitFor();
+  await phone.clock.fastForward(901000);
+  await phone.getByLabel("Passcode",{exact:true}).waitFor();
+  assert.equal(await phone.locator("dialog").count(),0);
+  await phone.keyboard.press("Control+k");
+  assert.equal(await phone.locator("dialog").count(),0);
   // The refusals above are expected, and Chrome logs each one.
   const unexpected = problems.filter((p) => !/status of (401|422)/.test(p));
   assert.deepEqual(unexpected, [], "browser errors");

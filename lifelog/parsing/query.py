@@ -42,6 +42,7 @@ class Query:
     most_km: float | None = None
     least_minutes: int | None = None
     most_minutes: int | None = None
+    strict: list[str] = field(default_factory=list)
     wants_latest: bool = False  # "when did I last..."
 
 
@@ -96,13 +97,19 @@ def _amounts(query: Query, take) -> None:
     length = r"\s*(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?)\b"
     if match := take(rf"\b{more}{distance}"):
         query.least_km = float(match[1])
+        if not match[0].lower().startswith("at least"):
+            query.strict.append("least_km")
     if match := take(rf"\b{less}{distance}"):
         query.most_km = float(match[1])
+        if not match[0].lower().startswith(("at most", "within")):
+            query.strict.append("most_km")
     if query.least_km is None and query.most_km is None and (match := take(rf"\b{distance[3:]}")):
         # "15 km" on its own means about that far.
         query.least_km, query.most_km = float(match[1]) - 0.5, float(match[1]) + 0.5
     for words, name in ((more, "least_minutes"), (less, "most_minutes")):
         if match := take(rf"\b{words}{length}"):
+            if not match[0].lower().startswith(("at most", "within", "at least")):
+                query.strict.append(name)
             setattr(query, name, round(float(match[1]) * (60 if match[2].lower().startswith("h") else 1)))
 
 

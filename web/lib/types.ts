@@ -7,6 +7,8 @@ export type ChapterType = "trip" | "home" | "project" | "habit";
 export interface Place { id: string; name: string; path: string[] }
 
 export interface Entry {
+  updated_at:string;
+  starred: boolean;
   id: string; parent_id: string | null; title: string; category: Category; activity: string | null; status: Status;
   day: string; start_min: number | null; end_min: number | null; minutes: number | null;
   part_of_day: PartOfDay | null; distance_km: number | null; place: Place | null;
@@ -31,6 +33,8 @@ export interface Summary {
 }
 
 export interface DayView {
+  awaiting:Entry[]; overdue:Task[];
+  note: string; skipped: [number, number][];
   day: string; today: string; now_min: number; entries: Entry[]; carried: Entry[]; chapters: Chapter[]; ongoing: Entry[]; tasks: Task[];
   summary: Summary; waking_minutes: number; logged_waking_minutes: number;
   gaps: { start: number; end: number }[]; on_this_day: Entry[];
@@ -53,8 +57,10 @@ export interface DraftChapter {
   title: string; type: ChapterType; start_day: string; end_day: string; people: string[];
   stops: { title: string; start_day: string; end_day: string }[]; guessed: string[];
 }
+export interface Correction {entry: Entry; changes: Record<string,unknown>; before: Record<string,unknown>}
 export interface Suggestion {
-  draft: { entries: DraftEntry[]; chapter: DraftChapter | null; tasks: { title: string; day: string | null }[]; finished: boolean };
+  draft: { entries: DraftEntry[]; chapter: DraftChapter | null; tasks: Todo[]; finished: boolean; finish_min: number | null };
+  choices: Entry[]; matches: Task[][]; edits: Correction[] | null;
   inside: string[][]; visits: number[]; finishing: Entry | null; already_logged: number;
 }
 
@@ -68,11 +74,15 @@ export const CHAPTER_TYPES: Record<ChapterType, string> = { trip: "Trip", home: 
 
 export interface CategoryInfo { key: string; name: string; colour: string; words: string }
 export type Overlap = "split" | "both";
-export interface Task { id: string; title: string; note: string; day: string | null; done_day: string | null; entry_id: string | null }
-export interface TaskList { today: string; open: Task[]; done: Task[] }
+export interface Repeat { every: number; unit: "day"|"week"|"month"|"year"; basis: "scheduled"|"completed"; anchor?: number|null }
+export interface Schedule { deadline?: string|null; reminder_day?: string|null; reminder_min?: number|null; repeat?: Repeat|null }
+export interface Todo extends Schedule {title: string; day:string|null}
+export interface Task extends Todo { id: string; note: string; done_day: string | null; entry_id: string | null }
+export interface TaskList { today: string; open: Task[]; done: Task[]; due: Task[] }
 
 export interface SearchResults {
   query: {
+    strict: string[];
     words: string[]; category: string | null; activity: string | null; people: string[]; place: string | null; start: string | null; end: string | null;
     least_km: number | null; most_km: number | null; least_minutes: number | null; most_minutes: number | null; wants_latest: boolean;
   };

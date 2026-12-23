@@ -108,7 +108,7 @@ def _card(person: Person, entries: list[Entry]) -> PersonCard:
     titles = Counter(e.title.lower() for e in entries)
     return PersonCard(
         person=person,
-        times=len(outer),
+        times=len({e.parent_id or e.id for e in outer}),
         minutes=minutes(entries),
         last=entries[-1] if entries else None,
         often=[title for title, _ in titles.most_common(3)],

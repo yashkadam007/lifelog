@@ -48,6 +48,37 @@ def test_sync_twice_adds_once(api):
     assert gym["fields"] == {"Exercises": "1", "Sets": "2"}
 
 
+@pytest.mark.parametrize("import_first", [False, True])
+def test_review_merge_keep_and_undo(api, add, import_first):
+    workout = {**RUN, "km": 15}
+    if import_first:
+        run(workout)
+    manual = add(
+        "Run",
+        day=RUN["date"],
+        activity="run",
+        distance_km=15,
+        note="Nice",
+        people=["Guest"],
+        place="Test park",
+    )
+    run(workout)
+    path = "/api/workout-matches"
+    (pair,) = api.get(path).json()
+    choice = {"manual": manual["id"], "synced": pair["synced"]["id"], "merge": True}
+    assert api.post(path, json=choice).is_success
+    assert run(workout) == 0
+    (merged,) = entries(api)
+    assert merged["id"] == choice["synced"] and merged["note"] == "Nice"
+    assert merged["people"] == ["Guest"] and merged["place"]["name"] == "Test park"
+    assert api.get("/api/day?day=" + RUN["date"]).json()["summary"]["run_km"] == 15
+    assert api.post(path + "/undo", json=choice).is_success
+    assert len(entries(api)) == 2
+    assert api.get(path).json()[0]["synced"]["note"] == ""
+    assert api.post(path, json={**choice, "merge": False}).is_success
+    assert not api.get(path).json() and len(entries(api)) == 2
+
+
 def test_your_additions_survive_and_fitlogs_facts_win(api):
     run(RUN)
     url = f"/api/entries/{entries(api)[0]['id']}"

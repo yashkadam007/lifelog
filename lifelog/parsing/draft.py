@@ -1,7 +1,7 @@
 """What quick add understood. A draft is a suggestion: nothing is stored until a person saves it."""
 
 from datetime import date
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field
 
@@ -26,9 +26,19 @@ class DraftEntry(BaseModel):
     guessed: list[str] = Field(default_factory=list)
 
 
+class Repeat(BaseModel):
+    every: int = Field(default=1, ge=1, le=365)
+    unit: Literal["day", "week", "month", "year"]
+    basis: Literal["scheduled", "completed"] = "scheduled"
+    anchor: int | None = Field(default=None, ge=1, le=31)
+
+
 class DraftTask(BaseModel):
     title: str = Field(min_length=1, max_length=160)
     day: date | None = None
+    reminder_day: date | None = None
+    reminder_min: int | None = Field(default=None, ge=0, lt=1440)
+    repeat: Repeat | None = None
 
 
 class DraftStop(BaseModel):
@@ -53,6 +63,7 @@ class Draft(BaseModel):
     chapter: DraftChapter | None = None
     # "I'm back": something started earlier is over, and the entries are what happened during it.
     finished: bool = False
+    finish_min: int | None = None
 
 
 class Parser(Protocol):

@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from lifelog.errors import Unavailable
 from lifelog.parsing.draft import Draft, DraftEntry, DraftTask
+from lifelog.parsing.rules import RulesParser
 from lifelog.vocabulary import BUILT_IN, CategoryWords, Status
 
 FIELDS = {"title", "category", "activity", "day", "part_of_day", "distance_km", "place", "people", "foods"}
@@ -24,6 +25,9 @@ class ClaudeParser:
         self._bridge, self._timeout = bridge, timeout
 
     def parse(self, text: str, *, now: datetime, day: date, known: list[CategoryWords] = BUILT_IN) -> Draft:
+        local = RulesParser().parse(text, now=now, day=day, known=known)
+        if local.finish_min is not None or any(t.reminder_day or t.repeat for t in local.tasks):
+            return local
         request = {
             "text": text,
             "now": now.isoformat(timespec="minutes"),

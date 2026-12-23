@@ -10,6 +10,7 @@ from lifelog.crud import categories as category_crud
 from lifelog.crud import chapters as chapter_crud
 from lifelog.crud import entries as entry_crud
 from lifelog.crud import names as name_crud
+from lifelog.crud import review
 from lifelog.crud import tasks as task_crud
 from lifelog.db.models import Entry
 from lifelog.services.membership import includes
@@ -43,6 +44,7 @@ def _row(entry: Entry, chapters: list[str], categories: dict[str, str]) -> dict[
         "fields": entry.fields,
         "source": entry.source,
         "source_id": entry.source_id,
+        "starred": entry.starred,
     }
 
 
@@ -52,6 +54,7 @@ def as_json(db: Session) -> dict[str, Any]:
     titles = {c.id: c.title for c in chapters}
     return {
         "format": "lifelog/1",
+        "day_notes":[{"day":j.day.isoformat(),"note":j.note} for j in review.notes(db) if j.note],
         "entries": [
             _row(e, [c.title for c in chapters if includes(c, e)], categories)
             for e in entry_crud.between(db, None, None)
@@ -67,7 +70,8 @@ def as_json(db: Session) -> dict[str, Any]:
         ],
         "to_do": [
             {"title": t.title, "note": t.note, "day": t.day and t.day.isoformat(),
-             "done": t.done_day and t.done_day.isoformat()}
+             "done": t.done_day and t.done_day.isoformat(),"deadline":t.deadline and t.deadline.isoformat(),
+             "reminder_day":t.reminder_day and t.reminder_day.isoformat(),"reminder_min":t.reminder_min,"repeat":t.repeat,"entry_id":t.entry_id}
             for t in [*task_crud.open_tasks(db), *task_crud.done(db, limit=None)]
         ],
         "people": [{"name": p.name, "relation": p.relation, "note": p.note} for p in name_crud.everyone(db)],

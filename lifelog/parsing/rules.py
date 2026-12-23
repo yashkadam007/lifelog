@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-from lifelog.parsing.draft import Draft, DraftChapter, DraftEntry, DraftStop, DraftTask
+from lifelog.parsing.draft import Draft, DraftChapter, DraftEntry, DraftStop, DraftTask, Repeat
 from lifelog.vocabulary import BUILT_IN, MEALS, Category, CategoryWords, PartOfDay, Status
 
 CUT = " ¦ "
@@ -32,7 +32,7 @@ ACTIVITIES = {
 }
 MORNING_WORDS = {"morning", "breakfast", "sunrise", "dawn"}
 SPEAKER = r"(?:i'?m|i am|we'?re|we are|i|just|now|ok|okay|finally)"
-TO_DO = r"^(?:to-?\s?do|remind me to|remember to|don'?t forget to|(?:i\s+)?(?:need to|have to|must|should|gotta|got to))\b[\s:,-]*"
+TO_DO = r"^(?:to-?\s?do|remind me(?: to)?|remember to|don'?t forget to|(?:i\s+)?(?:need to|have to|must|should|gotta|got to))\b[\s:,-]*"
 # "Change bike oil" is an errand. "Call with Sam" and "book club" aren't.
 ERRAND = (
     r"^(?:change|get|buy|call(?! (?:with|for|from)\b)|fix|book(?! club)|renew|pay|order|send|return|schedule|cancel|submit|email|"
@@ -78,14 +78,20 @@ class RulesParser:
     def parse(self, text: str, *, now: datetime, day: date, known: list[CategoryWords] = BUILT_IN) -> Draft:
         text = " ".join(text.replace("–", "-").replace("—", "-").replace("’", "'").split())
         if cue := re.match(TO_DO, text, re.IGNORECASE):
-            task = _task(text[cue.end() :], now.date())
+            task = _task(text[cue.end() :], now)
             return Draft(tasks=[task] if task else [])
         if cue := re.match(FINISHED, text, re.IGNORECASE):
-            rest = re.sub(r"^(?:[\s,.;]|and\b)+", "", text[cue.end() :], flags=re.I)
+            rest = text[cue.end() :].strip(" ,")
+            end = None
+            if clock := re.match(rf"^(?:at|by|around)\s+{CLOCK}(?!\w){NOT_A_CLOCK}", rest, re.I):
+                end = _times(_Text(clock[0], set()), day, now)[0]
+                if end is not None:
+                    rest = rest[clock.end() :]
+            rest = re.sub(r"^(?:[\s,.;]|and\b)+", "", rest, flags=re.I)
             rest = re.sub(rf"(?:,\s*(?:and\s+)?|\s+and\s+)(?={DID}\b)", " then ", rest, flags=re.I)
-            return Draft(entries=_entries(rest, now, day, known), finished=True)
+            return Draft(entries=_entries(rest, now, day, known), finished=True, finish_min=end)
         if re.match(ERRAND, text, re.IGNORECASE) and _still_to_do(text, now):
-            return Draft(tasks=[task] if (task := _task(text, now.date())) else [])
+            return Draft(tasks=[task] if (task := _task(text, now)) else [])
         if chapter := _chapter(text, now.date()):
             return Draft(chapter=chapter)
         return Draft(entries=_entries(text, now, day, known))
@@ -125,15 +131,41 @@ def _still_to_do(words: str, now: datetime) -> bool:
     return _times(text, now.date(), now)[0] is None
 
 
-def _task(words: str, today: date) -> DraftTask | None:
+def _task(words: str, now: datetime) -> DraftTask | None:
     """Something still to do, so "on Sunday" is the Sunday coming up."""
+    today = now.date()
+    words = re.sub(r"^remind me(?: to)?\s+", "", words, flags=re.I)
     text = _Text(words, set(re.findall(r"[a-z]+", words.lower())))
+    repeat = None
+    if rule := text.take(
+        r"\bevery\s+(?:(\d{1,3}|two|three|four|six)\s+)?(day|week|month|year)s?\b(\s+after (?:completion|service|finishing|i finish))?"
+    ):
+        n = {"two": "2", "three": "3", "four": "4", "six": "6"}.get((rule[1] or "").lower(), rule[1] or "1")
+        if 1 <= int(n) <= 365:
+            repeat = Repeat(unit=rule[2].lower(), every=int(n), basis="completed" if rule[3] else "scheduled")
+    elif rule := text.take(r"\b(daily|weekly|monthly|yearly)\b"):
+        repeat = Repeat(
+            unit={"daily": "day", "weekly": "week", "monthly": "month", "yearly": "year"}[rule[1].lower()]
+        )
     day, said = _day(text, today, today)
-    if said and day < today:
+    if (
+        said
+        and day < today
+        and text.words.intersection({*WEEKDAYS, "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri"})
+    ):
         day += timedelta(days=7)
-    title = _tidy(re.sub(r"\s*¦\s*", " ", text.rest))
-    return (
-        DraftTask(title=_capital(title)[:160], day=day if said and day >= today else None) if title else None
+    at = _times(text, day, now)[0]
+    if at is not None and not said and at < now.hour * 60 + now.minute:
+        day += timedelta(days=1)
+    title = re.sub(r"^to\s+", "", _tidy(re.sub(r"\s*¦\s*", " ", text.rest)), flags=re.I)
+    if not title and at is None:
+        return None
+    return DraftTask(
+        title=_capital(title or "Reminder")[:160],
+        day=day if said or at is not None or repeat else None,
+        reminder_day=day if at is not None else None,
+        reminder_min=at,
+        repeat=repeat,
     )
 
 

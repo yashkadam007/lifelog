@@ -9,6 +9,7 @@ from lifelog.config import get_settings
 from lifelog.crud import chapters as chapter_crud
 from lifelog.crud import entries as entry_crud
 from lifelog.crud import preferences as preference_crud
+from lifelog.crud import review
 from lifelog.crud import tasks as task_crud
 from lifelog.db.models import Chapter, Entry, Task
 from lifelog.errors import Invalid
@@ -33,6 +34,10 @@ class Day:
     logged_waking_minutes: int
     gaps: list[Span]
     on_this_day: list[Entry]
+    note: str
+    skipped: list
+    awaiting: list[Entry]
+    overdue: list[Task]
 
 
 @dataclass
@@ -49,6 +54,7 @@ class Range:
 def day(db: Session, on: date | None) -> Day:
     now, preferences = get_settings().now(), preference_crud.get(db)
     on = on or now.date()
+    journal = review.journal(db, on)
     nearby = entry_crud.between(db, on - timedelta(days=1), on)
     entries = [e for e in nearby if e.day == on]
     carried = [e for e in nearby if e.day < on and (e.end_min or 0) > DAY and e.status != Status.SKIPPED]
@@ -68,6 +74,21 @@ def day(db: Session, on: date | None) -> Day:
         if e.status == Status.ONGOING and e.start_min is not None and on == now.date()
     ]
     waking = [s for s in (x.clipped(preferences.waking_start, until) for x in logged) if s]
+    skipped = journal.skipped if journal else []
+    awaiting = (
+        [
+            e
+            for e in entry_crud.pending(db, on)
+            if e.day < on or e.start_min is None or e.start_min <= now_min or on < now.date()
+        ]
+        if on <= now.date()
+        else []
+    )
+    overdue = (
+        [task for task in task_crud.open_tasks(db) if any(d and d < on for d in (task.day, task.deadline))]
+        if on <= now.date()
+        else []
+    )
     return Day(
         day=on,
         today=now.date(),
@@ -80,8 +101,12 @@ def day(db: Session, on: date | None) -> Day:
         summary=summarise(entries, preferences.overlap),
         waking_minutes=until - preferences.waking_start,
         logged_waking_minutes=covered(waking),
-        gaps=_gaps(logged, filled, until),
+        gaps=[gap for gap in _gaps(logged, filled, until) if [gap.start, gap.end] not in skipped],
+        awaiting=awaiting,
+        overdue=overdue,
         on_this_day=entry_crud.on_this_day(db, on),
+        note=journal.note if journal else "",
+        skipped=skipped,
     )
 
 

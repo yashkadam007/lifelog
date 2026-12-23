@@ -59,6 +59,24 @@ main { flex: 1; min-width: 0; max-width: 1240px; padding: 28px clamp(16px, 3vw, 
 .chip[aria-pressed="true"], .chip[data-on="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); } .chip.small { min-height: 32px; font-size: 12px; padding: 4px 11px; }
 .pick { display: inline-flex; align-items: center; position: relative; overflow: hidden; } .pick input { position: absolute; inset: 0; opacity: 0; width: 100%; } .pick input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.review summary { font-weight: 600; cursor: pointer; }
+.review small { display: block; font-weight: 400; white-space: pre-wrap; overflow-wrap: anywhere; }
+.review summary small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-top: 4px; }
+.review-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 18px; margin-top: 14px; }
+.review-grid section { min-width: 0; }
+.review textarea, .history { width: 100%; resize: vertical; border-radius: 10px; border: 1px solid var(--edge); padding: 10px; font-size: 16px; background: var(--card); }
+.review h2 { margin: 12px 0 8px; }
+.review-item { padding-block: 10px; border-top: 1px solid var(--line-2); overflow-wrap: anywhere; }
+.review-item a { display: block; margin-bottom: 8px; }
+.review .chip { white-space: normal; height: auto; min-height: 34px; overflow-wrap: anywhere; }
+.edit-choice { display: grid; gap: 4px; width: 100%; text-align: left; margin-bottom: 8px; }
+.edit-choice[aria-pressed=true] { outline: 2px solid var(--ink); }
+.schedule { border-top: 1px solid var(--line-2); min-width: 0; }
+.schedule small { display: block; padding: 4px 12px; }
+.schedule .field { flex-wrap: wrap; }
+.schedule .field input { flex: 1 0 90px; max-width: 100%; }
+.task-edit { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.field input[type=checkbox] { flex: none; width: 20px; height: 20px; }
 .eyebrow { font-size: 12px; letter-spacing: .5px; text-transform: uppercase; color: var(--ink-3); } .eyebrow em { text-transform: none; letter-spacing: 0; font-style: normal; font-weight: 500; }
 .hint { font-size: 12px; color: var(--ink-3); }
 .notice { background: light-dark(#fdeae6, #42211c); color: light-dark(#8c2416, #ffc2b7); padding: 10px 14px; border-radius: 10px; font-size: 13px; }

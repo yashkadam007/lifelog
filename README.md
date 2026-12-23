@@ -5,13 +5,22 @@ A private, searchable record of your days. Type what you did in plain words, and
 - **Today, week and month** with overlapping, untimed and past-midnight entries
 - **Quick add** that reads a sentence and marks what it guessed
 - **Going out, then back**: say "going out" now and "I'm back, had dinner with Sam" later
-- **To-dos** to jot down now and give a day when you have time; ticking one off logs it
+- **To-dos** with completion dates, searchable history, recurring schedules, deadlines and in-app reminders
+- **Review day** for unfinished activities, plans, overdue tasks, gaps, notes and highlights
 - **Search** in plain words, such as "every run over 15 km", read on your own server
 - **Year, People and Atlas** for totals, who you spend time with, and where you've been
 - **Chapters** for trips, home visits, projects and habits, nested or overlapping
-- **Fitlog sync** that brings workouts in one way, without duplicates
+- **Fitlog sync** by workout ID, with a choice to merge or keep similar manual workouts
 - **Your own categories**, an optional passcode, and dark mode
 - **Export** to JSON or CSV, and a checked backup every night
+
+## Everyday logging
+
+Open any day and choose **Review day**. Saving a note or starring a memory leaves logged time unchanged. To correct an entry, try "Actually, I got back at 9:30 pm" or "Dinner lasted 45 minutes". Choose the matching entry, check the change and press Apply. Undo is available in the confirmation.
+
+If "Changed the bike oil" matches a to-do, select it in quick add to link the completion to that entry. Reopening a matched task keeps the entry. Choose a calendar schedule to keep the original cadence or repeat after completion to count from the day you did the work.
+
+Timed reminders appear in Today and To-do. They do not send phone notifications. Quick add can recover an interrupted draft in the same tab for up to 24 hours while the server keeps running. The tab stores a random lookup key. Save or Cancel clears the draft. With a passcode enabled, the screen locks after 15 minutes of inactivity.
 
 ## Run it locally
 

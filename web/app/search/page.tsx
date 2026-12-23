@@ -29,11 +29,15 @@ export default function Search() {
   }, [text, query]);
   const { data, error } = useApi<SearchResults>(query ? `/search?q=${encodeURIComponent(query)}&without=${without.join(",")}` : null);
   const q = data?.query;
-  const range = (least: number | null, most: number | null, show: (n: number) => string) => least !== null && most !== null ? `about ${show((least + most) / 2)}` : least !== null ? `${show(least)} or more` : most !== null ? `up to ${show(most)}` : null;
+  const range = (least: number | null, most: number | null, show: (n: number) => string, unit: string) => {
+    const lower = q?.strict.includes("least_" + unit), upper = q?.strict.includes("most_" + unit);
+    if (least !== null && most !== null && !lower && !upper && unit === "km" && most - least === 1) return `about ${show((least + most) / 2)}`;
+    return [least === null ? "" : `${lower ? "over" : "at least"} ${show(least)}`, most === null ? "" : `${upper ? "under" : "at most"} ${show(most)}`].filter(Boolean).join(", ");
+  };
   const when = q && (q.start && q.end ? dateRange(q.start, q.end) : q.start ? `since ${dayMonthYear(q.start)}` : q.end ? `until ${dayMonthYear(q.end)}` : null);
   const chips = q ? ([
     ["what", "What", [q.activity, q.category && kind(q.category), ...q.words].filter(Boolean).join(", ")], ["with", "With", q.people.join(", ")], ["where", "Where", q.place], ["when", "When", when],
-    ["distance", "Distance", range(q.least_km, q.most_km, km)], ["length", "Length", range(q.least_minutes, q.most_minutes, duration)],
+    ["distance", "Distance", range(q.least_km, q.most_km, km,"km")], ["length", "Length", range(q.least_minutes, q.most_minutes, duration,"minutes")],
   ] as [string, string, string | null][]).filter(([, , value]) => value) : [];
   const others = data?.summary.people.filter(([name]) => !q?.people.includes(name)) ?? [];
   return <>

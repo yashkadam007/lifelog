@@ -2,7 +2,9 @@
 
 Lifelog should make three things easy: capture what happened while it's fresh, choose what to do with an open afternoon, and find a memory years later.
 
-Start with **3A**. A duplicate run or an incorrect end time affects every review built on top of it. Arrange a second backup location in parallel. The stages below describe the proposed order. [TODO.md](TODO.md) tracks the work still open.
+The everyday logging release covers all 11 review fixes, the first three task features and the first two everyday logging features. [TODO.md](TODO.md) tracks the work still open, including a second backup location and phone push notifications.
+
+**Shipped:** `3A.01`, `3A.02`, `3A.03`, `3A.04`, `3A.05`, `3A.06`, `3A.07`, `3A.08`, `3A.09`, `3A.10`, `3A.11`, `3B.01`, `3B.02`, `3B.03`, `3C.01`, `3C.02`.
 
 | Stage | What you'll be able to do | Depends on |
 | --- | --- | --- |

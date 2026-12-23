@@ -10,6 +10,14 @@ export const daysBetween = (from: string, to: string) => Math.round((asDate(to).
 export const weekdayIndex = (day: string) => (asDate(day).getUTCDay() + 6) % 7;
 export const mondayOf = (day: string) => addDays(day, -weekdayIndex(day));
 export const monthStart = (day: string) => `${day.slice(0, 7)}-01`;
+export function nextMonth(day: string) {
+  const first = addMonths(day, 1), last = addDays(addMonths(day, 2), -1);
+  return first.slice(0, 8) + (day.slice(8) > last.slice(8) ? last.slice(8) : day.slice(8));
+}
+export const selectedDay = () => {
+  const on = new URLSearchParams(window.location.search).get("day");
+  return location.pathname === "/" && isDay(on) ? on : undefined;
+};
 export const addMonths = (day: string, count: number) => {
   const date = asDate(monthStart(day));
   date.setUTCMonth(date.getUTCMonth() + count);

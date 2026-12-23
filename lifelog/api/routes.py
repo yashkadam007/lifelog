@@ -20,6 +20,7 @@ from lifelog.api.schemas import (
     EntryDetailOut,
     EntryOut,
     MergeIn,
+    PairOut,
     PersonCardOut,
     PersonDetailOut,
     PersonOut,
@@ -42,6 +43,7 @@ from lifelog.crud import names as name_crud
 from lifelog.crud import preferences as preference_crud
 from lifelog.crud import sync_states as sync_crud
 from lifelog.services import (
+    capture,
     chapters,
     days,
     drafts,
@@ -52,6 +54,7 @@ from lifelog.services import (
     people,
     places,
     preferences,
+    review,
     search,
     sync,
     tasks,
@@ -125,6 +128,46 @@ def draft(db: Db, request: DraftRequest) -> SuggestionOut:
     return SuggestionOut.model_validate(drafts.suggest(db, parser, request.text, request.day))
 
 
+@router.post("/capture")
+def capture_batch(db: Db, batch: capture.Batch) -> dict:
+    return capture.save(db, batch)
+
+
+@router.post("/capture/{key}/undo", status_code=204)
+def undo_capture(db: Db, key: str) -> None:
+    capture.undo(db, key)
+
+
+@router.get("/draft-backup/{key}")
+def recover_draft(key: str) -> str | None:
+    return capture.recover(key)
+
+
+@router.put("/draft-backup/{key}", status_code=204)
+def store_draft(key: str, text: Annotated[str, Body(max_length=150000)]) -> None:
+    capture.store(key, text)
+
+
+@router.patch("/journal/{day}", status_code=204)
+def update_journal(db: Db, day: date, changes: review.JournalChange) -> None:
+    review.update(db, day, changes)
+
+
+@router.get("/workout-matches")
+def matches(db: Db) -> list[PairOut]:
+    return [PairOut.model_validate(pair) for pair in review.pairs(db)]
+
+
+@router.post("/workout-matches", status_code=204)
+def decide(db: Db, item: review.Decision) -> None:
+    review.resolve(db, item)
+
+
+@router.post("/workout-matches/undo", status_code=204)
+def undo_decision(db: Db, item: review.Decision) -> None:
+    review.undo_decision(db, item)
+
+
 @router.get("/shortcuts")
 def shortcuts(db: Db) -> list[EntryOut]:
     since = get_settings().now().date() - timedelta(days=90)
@@ -186,8 +229,8 @@ def change_task(db: Db, task_id: str, changes: tasks.TaskChange) -> TaskOut:
 
 
 @router.post("/tasks/{task_id}/done")
-def finish_task(db: Db, task_id: str) -> TaskOut:
-    return TaskOut.model_validate(tasks.finish(db, task_id, None))
+def finish_task(db: Db, task_id: str, completion: tasks.Completion | None = None) -> TaskOut:
+    return TaskOut.model_validate(tasks.finish(db, task_id, completion.day if completion else None))
 
 
 @router.post("/tasks/{task_id}/reopen")
@@ -280,6 +323,7 @@ def change_passcode(db: Db, item: passcode.NewPasscode, response: Response) -> N
 @router.post("/erase", status_code=204)
 def erase(db: Db, _confirmed: preferences.Erase) -> None:
     preferences.erase(db)
+    capture.forget()
 
 
 @router.get("/chapters")

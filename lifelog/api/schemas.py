@@ -22,6 +22,8 @@ class PlaceOut(View):
 
 
 class EntryOut(View):
+    updated_at: datetime
+    starred: bool
     id: str
     parent_id: str | None
     title: str
@@ -45,6 +47,10 @@ class EntryOut(View):
 
 
 class TaskOut(View):
+    deadline: date | None
+    reminder_day: date | None
+    reminder_min: int | None
+    repeat: dict | None
     id: str
     title: str
     note: str
@@ -54,6 +60,7 @@ class TaskOut(View):
 
 
 class TaskListOut(View):
+    due: list[TaskOut]
     today: date
     open: list[TaskOut]
     done: list[TaskOut]
@@ -89,6 +96,10 @@ class GapOut(View):
 
 
 class DayOut(View):
+    awaiting: list[EntryOut]
+    overdue: list[TaskOut]
+    note: str
+    skipped: list[tuple[int, int]]
     day: date
     today: date
     now_min: int
@@ -146,6 +157,7 @@ class ChapterDetailOut(ChapterCardOut):
 
 
 class QueryOut(View):
+    strict: list[str]
     words: list[str]
     category: str | None
     activity: str | None
@@ -277,7 +289,21 @@ class DraftRequest(BaseModel):
     engine: str = Field(default="rules", pattern="^(rules|claude)$")
 
 
+class EditOut(View):
+    entry: EntryOut
+    changes: dict
+    before: dict
+
+
+class PairOut(View):
+    manual: EntryOut
+    synced: EntryOut
+
+
 class SuggestionOut(View):
+    choices: list[EntryOut]
+    matches: list[list[TaskOut]]
+    edits: list[EditOut] | None
     draft: Draft
     inside: list[list[str]]
     visits: list[int]
